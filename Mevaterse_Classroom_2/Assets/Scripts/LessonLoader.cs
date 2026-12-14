@@ -7,8 +7,8 @@ using UnityEngine;
 using UnityEngine.Networking;
 
 // Al leggio (zona "AudioBoost"), il presentatore preme E per caricare il PDF della lezione.
-// Il backend condiviso (simlearn, POST /v2/classroom/lesson) lo converte in pagine (lavagna) e ne salva il testo
-// come slide della sessione (contesto degli studenti, lo stesso usato dalla versione web).
+// Il backend condiviso (simlearn, POST /v2/classroom/lesson) lo converte in pagine (lavagna), ne salva il testo
+// come slide della sessione e poi fa "guardare" ogni pagina al modello vision (grafici, schemi, immagini).
 // Aggiunto a runtime al player locale da SpeakerBoost.
 public class LessonLoader : MonoBehaviour
 {
@@ -85,10 +85,6 @@ public class LessonLoader : MonoBehaviour
                 yield return board.LoadLesson(lesson);
                 board.AnnounceLesson(); // gli altri client scaricano le stesse pagine
             }
-            int empty = 0;
-            foreach (var t in lesson.pages) if (string.IsNullOrWhiteSpace(t)) empty++;
-            if (empty > 0)
-                Logger.Instance.LogWarning($"{empty} pagine senza testo (immagini/scansioni): gli studenti non ne conoscono il contenuto.");
         }
         busy = false;
     }

@@ -143,15 +143,52 @@ public class BoardController : MonoBehaviourPunCallbacks, IPunObservable
 
         IsLoadingLesson = false;
         Logger.Instance.LogInfo($"Lezione \"{lesson.name}\" sulla lavagna ({lesson.page_count} pagine). Usa le frecce per scorrere.");
+        if (lesson.status == "processing")
+        {
+            if (watchCoroutine != null) StopCoroutine(watchCoroutine);
+            watchCoroutine = StartCoroutine(WatchLooking(SimlearnBackend.SessionId, lesson.upload_id));
+        }
         LogManager.Instance.LogInfo($"Lesson PDF loaded: {lesson.name} ({lesson.page_count} pages)");
+    }
+
+    // Il backend mostra ogni pagina al modello vision (grafici, schemi, immagini): quando ha finito,
+    // i testi delle slide includono quello che si vede e vanno usati per i prossimi POST /v2/slide.
+    private Coroutine watchCoroutine;
+
+    private IEnumerator WatchLooking(string sid, string uploadId)
+    {
+        if (PhotonNetwork.LocalPlayer.UserId == Presenter.Instance.presenterID)
+            Logger.Instance.LogInfo("Gli studenti stanno guardando le slide...");
+        for (int i = 0; i < 400; i++) // max ~20 minuti
+        {
+            yield return new WaitForSeconds(3f);
+            using var req = UnityWebRequest.Get($"{SimlearnBackend.Url}/v2/classroom/lesson/{sid}");
+            yield return req.SendWebRequest();
+            if (req.result != UnityWebRequest.Result.Success) yield break;
+            var info = JsonUtility.FromJson<LessonInfo>(req.downloadHandler.text);
+            if (info == null || info.upload_id != uploadId) yield break; // nel frattempo e' stata caricata un'altra lezione
+            if (info.status != "ready") continue;
+
+            lessonPages = info.pages;
+            if (PhotonNetwork.LocalPlayer.UserId == Presenter.Instance.presenterID)
+            {
+                Logger.Instance.LogInfo($"Gli studenti hanno guardato le slide ({info.described}/{info.page_count} pagine).");
+                if (slidePostCoroutine != null) StopCoroutine(slidePostCoroutine);
+                slidePostCoroutine = StartCoroutine(PostCurrentSlide(current));
+            }
+            yield break;
+        }
     }
 
     [System.Serializable]
     public class LessonInfo
     {
+        public string upload_id;
         public string name;
         public int page_count;
         public string[] pages;
+        public string status; // "processing" (il modello sta guardando le pagine) o "ready"
+        public int described;
     }
     void Update()
     {
