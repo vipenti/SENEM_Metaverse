@@ -9,8 +9,10 @@ public class Logger : Singleton<Logger>
     [SerializeField]
     private TextMeshProUGUI debugAreaText = null;
 
+#pragma warning disable 0414 // serializzato nell'Inspector, al momento non letto dal codice
     [SerializeField]
     private bool enableDebug = true;
+#pragma warning restore 0414
 
     private int currentLines = 0;
 

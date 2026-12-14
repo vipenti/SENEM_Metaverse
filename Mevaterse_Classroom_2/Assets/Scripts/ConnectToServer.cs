@@ -60,6 +60,8 @@ public class ConnectToServer : MonoBehaviourPunCallbacks
 
         PhotonNetwork.ConnectUsingSettings();
         loggedGUI.SetActive(false);
+        CreateVRToggle();
+        if (GetComponent<VRShutdown>() == null) gameObject.AddComponent<VRShutdown>();
 
         //clientButton.enabled = false;
         //hostButton.enabled = false;
@@ -183,6 +185,43 @@ public class ConnectToServer : MonoBehaviourPunCallbacks
                 followScript.target = myPlayer;
             }
         }
+
+        VRSession.Requested = vrToggle != null && vrToggle.isOn;
+        if (VRSession.Requested)
+            StartCoroutine(EnterVR(myPlayer));
+    }
+
+    // ---------------- VR ----------------
+
+    private Toggle vrToggle;
+
+    // Toggle "VR" nel menu, sotto Create/Connect (clonato dal toggle "text only" per avere lo stesso stile)
+    private void CreateVRToggle()
+    {
+        if (isTextOnlyToggle == null) return;
+        GameObject go = Instantiate(isTextOnlyToggle.gameObject, isTextOnlyToggle.transform.parent, false);
+        go.name = "VRToggle";
+        go.SetActive(true);
+        RectTransform rt = (RectTransform)go.transform;
+        rt.anchoredPosition = new Vector2(0f, -58f);
+        rt.localScale = Vector3.one * 0.4f;
+
+        vrToggle = go.GetComponent<Toggle>();
+        vrToggle.onValueChanged.RemoveAllListeners();
+        vrToggle.isOn = false;
+
+        TMP_Text tmp = go.GetComponentInChildren<TMP_Text>(true);
+        if (tmp != null) tmp.text = "VR (visore OpenXR)";
+        Text legacy = go.GetComponentInChildren<Text>(true);
+        if (legacy != null) legacy.text = "VR (visore OpenXR)";
+    }
+
+    private System.Collections.IEnumerator EnterVR(GameObject myPlayer)
+    {
+        Logger.Instance.LogInfo("Accendo il visore...");
+        yield return VRSession.Start();
+        if (VRSession.Active && myPlayer != null && myPlayer.GetComponent<VRRig>() == null)
+            myPlayer.AddComponent<VRRig>();
     }
 
     private void CreateRoom(string name, int studentNumber, bool isTextOnly)

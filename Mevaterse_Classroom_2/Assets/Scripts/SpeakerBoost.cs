@@ -17,7 +17,12 @@ public class SpeakerBoost : MonoBehaviourPunCallbacks
     {
         interactionInfo = GameObject.Find("InteractionInfo2").GetComponent<TMP_Text>();
         interactionInfo.text = "";
+
+        if (photonView.IsMine && GetComponent<LessonLoader>() == null)
+            lessonLoader = gameObject.AddComponent<LessonLoader>();
     }
+
+    private LessonLoader lessonLoader;
 
     private void Update()
     {
@@ -48,7 +53,9 @@ public class SpeakerBoost : MonoBehaviourPunCallbacks
             interactionInfo.text = "Press P to take control of the slides";
 
         else if (near && PhotonNetwork.LocalPlayer.UserId == Presenter.Instance.presenterID)
-            interactionInfo.text = "You're the presenter";
+            interactionInfo.text = lessonLoader != null && lessonLoader.IsBusy
+                ? "Caricamento della lezione in corso..."
+                : $"You're the presenter - premi {LessonLoader.LoadKey} per caricare il PDF della lezione";
         else
             interactionInfo.text = "";
     }

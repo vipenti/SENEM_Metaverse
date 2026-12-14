@@ -11,4 +11,6 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Scenes/CharacterEditor.unity
     guid: 0687cd835907b034e8a3c6a38514d55e
-  m_configObjects: {}
+  m_configObjects:
+    com.unity.xr.management.loader_settings: {fileID: 11400000, guid: c55a2878a05d94d46938b7f97eb742c4, type: 2}
+    com.unity.xr.openxr.settings4: {fileID: 11400000, guid: 43251f327aab64d419f7636b736c33a7, type: 2}

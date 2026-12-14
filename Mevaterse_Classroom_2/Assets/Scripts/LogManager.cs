@@ -13,14 +13,16 @@ public class LogManager : Singleton<LogManager>
         //if (!PhotonNetwork.IsMasterClient) return;
         filePath = $"{Application.dataPath}/log{DateTime.UtcNow.Date.ToString("MM-dd-yyyy")}_{DateTime.Now.ToString("HH.mm.ss")}.txt";
         whiteboardPath = $"{Application.dataPath}/Whiteboard{DateTime.UtcNow.Date.ToString("MM-dd-yyyy")}_{DateTime.Now.ToString("HH.mm.ss")}.txt";
+        // File.Create restituisce uno stream aperto: va chiuso subito, altrimenti il file resta
+        // bloccato e le scritture successive falliscono con "Sharing violation".
         if (!File.Exists(filePath))
         {
-            File.Create(filePath);
+            File.Create(filePath).Dispose();
             Debug.Log("Created file in " + filePath);
         }
         if (!File.Exists(whiteboardPath))
         {
-            File.Create(whiteboardPath);
+            File.Create(whiteboardPath).Dispose();
             Debug.Log("Created file in " + whiteboardPath);
         }
     }
@@ -30,9 +32,23 @@ public class LogManager : Singleton<LogManager>
     {
         //if (!PhotonNetwork.IsMasterClient) return;
         string text = $"{DateTime.Now.ToString("HH:mm:ss")}: {msg}";
-        using (StreamWriter writer = File.AppendText(filePath))
+        SafeAppend(filePath, text);
+    }
+
+    // Un errore di logging non deve mai interrompere il chiamante (es. PlayerController.Start via RPC).
+    private static void SafeAppend(string path, string line)
+    {
+        if (string.IsNullOrEmpty(path)) return;
+        try
         {
-            writer.WriteLine(text);
+            using (StreamWriter writer = File.AppendText(path))
+            {
+                writer.WriteLine(line);
+            }
+        }
+        catch (IOException e)
+        {
+            Debug.LogWarning($"LogManager: impossibile scrivere su {path}: {e.Message}");
         }
     }
 
@@ -44,9 +60,6 @@ public class LogManager : Singleton<LogManager>
 
     public void LogWhiteboard(string msg)
     {
-        using (StreamWriter writer = File.AppendText(whiteboardPath))
-        {
-            writer.WriteLine(msg);
-        }
+        SafeAppend(whiteboardPath, msg);
     }
 }

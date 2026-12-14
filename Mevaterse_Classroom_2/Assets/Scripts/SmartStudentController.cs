@@ -10,7 +10,6 @@ public class SmartStudentController : MonoBehaviourPun
 {
     public AudioSource question;
     private Animator animatorController;
-    private bool isTalking;
     private bool isHandRaised;
     private GameObject volumeIcon;
     private PhotonView textChatView;
@@ -29,6 +28,11 @@ public class SmartStudentController : MonoBehaviourPun
     private TMP_Text rollDisplay; // Aggiunto per visualizzare il roll
     private TextChat textChat;
 
+    // Identita' stabile per il server (memoria personale e scambio diretto)
+    public string StudentId => photonView.ViewID.ToString();
+    public string DisplayName => $"{personality}, {interest} Student";
+    public bool IsSpeaking => question != null && question.isPlaying;
+
 
     void Start()
     {
@@ -39,7 +43,6 @@ public class SmartStudentController : MonoBehaviourPun
         questionDispatcher = GameObject.Find("QuestionDispatcher").GetComponent<QuestionDispatcher>();
 
         isHandRaised = false;
-        isTalking = false;
         volumeIcon.SetActive(false);
 
         questionTriggerProbability = CalculateQuestionProbability();
@@ -79,10 +82,25 @@ public class SmartStudentController : MonoBehaviourPun
         }
     }
 
-    public void EnqueueAudioResponse(AudioClip responseAudio)
+    // Parlato scritto dal docente: stesso "roll" dell'audio
+    public void EvaluateTextForQuestion(string spokenText)
+    {
+        if (Roll())
+        {
+            questionDispatcher.AddTextQuestionRequest(spokenText, this, personality, intelligence, interest, happiness);
+        }
+    }
+
+    // Ha la parola e il professore gli ha risposto: niente tiro, risponde lui
+    public void ReplyToProfessor(string professorText)
+    {
+        questionDispatcher.AddTextQuestionRequest(professorText, this, personality, intelligence, interest, happiness, "followup");
+    }
+
+    public void EnqueueAudioResponse(AudioClip responseAudio, bool raiseHand = true)
     {
         audioQueue.Enqueue(responseAudio);
-        RaiseHand();
+        if (raiseHand) RaiseHand();
     }
 
     public void EnqueueTextResponse(string responseText)
@@ -91,12 +109,13 @@ public class SmartStudentController : MonoBehaviourPun
     }
 
     // Metodo modificato per riprodurre solo quando chiamato da StudentHandler
-    public void TriggerPlayNextAudio()
+    // newThread: true quando prende la parola dalla coda (nuovo scambio), false nelle repliche
+    public void TriggerPlayNextAudio(bool newThread = true)
     {
         // This order is important to ensure the text will be sent first
         // Because it checks if the audio is playing before sending the next question
-        SendNextQuestion();
-        PlayNextAudio(); 
+        SendNextQuestion(newThread);
+        PlayNextAudio();
     }
 
     private void PlayNextAudio()
@@ -112,7 +131,7 @@ public class SmartStudentController : MonoBehaviourPun
         }
     }
 
-    private void SendNextQuestion()
+    private void SendNextQuestion(bool newThread)
     {
 
         if (!question.isPlaying && stringQueue.Count > 0)
@@ -121,6 +140,8 @@ public class SmartStudentController : MonoBehaviourPun
             string questionText = stringQueue.Dequeue();
             Debug.Log("Question: " + questionText);
             photonView.RPC("WriteQuestionInChat", RpcTarget.All, questionText);
+            // entra nel trascritto della lezione solo quello che viene davvero detto in classe
+            questionDispatcher.PostStudentSaid(this, questionText, newThread);
         }
     }
 
@@ -128,7 +149,6 @@ public class SmartStudentController : MonoBehaviourPun
     {
         yield return new WaitForSeconds(clipLength);
         volumeIcon.SetActive(false);
-        isTalking = false;
         volumeIcon.SetActive(false);
         animatorController.SetBool("IsTalking", false);
 

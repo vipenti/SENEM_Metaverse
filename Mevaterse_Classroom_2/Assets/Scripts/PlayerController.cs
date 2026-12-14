@@ -150,13 +150,23 @@ public class PlayerController : MonoBehaviourPunCallbacks
             rotY = Mathf.Clamp(rotY, -10, +10);
         }
 
+        bool vr = VRSession.Active && VRRig.Instance != null;
+        if (vr)
+            rotY = VRRig.Instance.HeadYaw; // in VR il corpo guarda dove guarda la testa
+
         playerRoot.rotation = Quaternion.Euler(0f, rotY, 0f);
         //playerCam.localRotation = Quaternion.Euler(rotX, 0f, 0f);
-        playerCam.rotation = Quaternion.Euler(rotX, 0f, 0f);
+        if (!vr)
+            playerCam.rotation = Quaternion.Euler(rotX, 0f, 0f);
 
 
         // Player Movement
         Vector2 moveInput = move.ReadValue<Vector2>();
+        if (vr && !textChat.isSelected && !isTyping)
+        {
+            Vector2 stick = VRInput.Move;
+            if (stick.magnitude > 0.15f) moveInput = Vector2.ClampMagnitude(moveInput + stick, 1f);
+        }
         Vector3 moveVelocity = playerRoot.forward * moveInput.y + playerRoot.right * moveInput.x;        
         
         controller.Move(moveVelocity * speed * Time.deltaTime);
@@ -172,13 +182,14 @@ public class PlayerController : MonoBehaviourPunCallbacks
             velocity -= gravity * Time.deltaTime * Vector3.up;
         }
 
-        // Player sitting 
-        if (Input.GetKeyUp(KeyCode.C) && chair != null && !chair.GetComponent<ChairController>().IsBusy() && !isSitting && !isMoving && !isBackwardMoving && !textChat.isSelected)
+        // Player sitting (C, o X sul controller VR)
+        bool sitPressed = Input.GetKeyUp(KeyCode.C) || VRInput.Sit;
+        if (sitPressed && chair != null && !chair.GetComponent<ChairController>().IsBusy() && !isSitting && !isMoving && !isBackwardMoving && !textChat.isSelected)
         {
             Seat();
         }
 
-        else if (Input.GetKeyUp(KeyCode.C) && isSitting && !Input.GetKey(KeyCode.W) && 
+        else if (sitPressed && isSitting && !Input.GetKey(KeyCode.W) && 
             !Input.GetKey(KeyCode.A) && !Input.GetKey(KeyCode.S) && !Input.GetKey(KeyCode.D) && !textChat.isSelected && !isTyping)
         {
             GetUp();

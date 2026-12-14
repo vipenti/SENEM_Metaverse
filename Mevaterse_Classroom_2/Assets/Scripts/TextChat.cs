@@ -7,6 +7,10 @@ public class TextChat : MonoBehaviourPunCallbacks
 {
     public TMP_InputField inputField;
     public bool isSelected = false;
+    // Impostati da PlayerVoiceController mentre il campo "parlato scritto" (tasto T) e' aperto,
+    // cosi' Invio/Esc non vengono interpretati anche dalla chat.
+    [HideInInspector] public bool speechInputActive = false;
+    [HideInInspector] public int ignoreKeysUntilFrame = -1;
     private GameObject commandInfo;
     private AudioSource audioSource;
 
@@ -18,6 +22,8 @@ public class TextChat : MonoBehaviourPunCallbacks
 
     public void LateUpdate()
     {
+        if (speechInputActive || Time.frameCount <= ignoreKeysUntilFrame) return;
+
         if(Input.GetKeyUp(KeyCode.Return) && !isSelected)
         {
             isSelected = true;
