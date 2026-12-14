@@ -74,7 +74,7 @@ namespace Photon.Voice.PUN
             {
                 if (instance == null)
                 {
-                    PunVoiceClient[] objects = FindObjectsOfType<PunVoiceClient>();
+                    PunVoiceClient[] objects = FindObjectsByType<PunVoiceClient>();
                     if (objects == null || objects.Length < 1)
                     {
                         GameObject singleton = new GameObject();

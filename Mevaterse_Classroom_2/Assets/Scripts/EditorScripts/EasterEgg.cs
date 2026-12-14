@@ -6,7 +6,7 @@ public class EasterEgg : MonoBehaviour
 {
     // Start is called before the first frame update
     public Animator animatorController;
-    public Light light;
+    public new Light light; // 'new': nasconde volutamente Component.light (deprecato); nome invariato per non perdere il riferimento serializzato
     private Color32 lightColor;
     private Color32 lightColorParty;
     private float elapsedTime = 0;

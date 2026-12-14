@@ -32,7 +32,7 @@ namespace Photon.Pun
             {
                 if (instance == null)
                 {
-                    instance = FindObjectOfType<PhotonHandler>();
+                    instance = FindAnyObjectByType<PhotonHandler>();
                     if (instance == null)
                     {
                         GameObject obj = new GameObject();
@@ -101,7 +101,7 @@ namespace Photon.Pun
                 }
                 if (this.supportLoggerComponent != null)
                 {
-                    if (supportLogger.GetInstanceID() != this.supportLoggerComponent.GetInstanceID())
+                    if (!ReferenceEquals(supportLogger, this.supportLoggerComponent))
                     {
                         Debug.LogWarningFormat("Cached SupportLogger component is different from the one attached to PhotonMono GameObject");
                     }

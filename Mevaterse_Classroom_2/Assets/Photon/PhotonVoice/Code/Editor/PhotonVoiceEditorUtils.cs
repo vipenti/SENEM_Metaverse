@@ -245,13 +245,19 @@ namespace Photon.Voice.Unity.Editor
                     continue;
                 }
 
-                var defineSymbols = PlayerSettings.GetScriptingDefineSymbolsForGroup(group).Split(';').Select(d => d.Trim()).ToList();
+                UnityEditor.Build.NamedBuildTarget namedTarget;
+                if (!TryGetNamedBuildTarget(group, out namedTarget))
+                {
+                    continue;
+                }
+
+                var defineSymbols = PlayerSettings.GetScriptingDefineSymbols(namedTarget).Split(';').Select(d => d.Trim()).ToList();
 
                 if (defineSymbols.Contains(defineSymbol) && defineSymbols.Remove(defineSymbol))
                 {
                     try
                     {
-                        PlayerSettings.SetScriptingDefineSymbolsForGroup(group, string.Join(";", defineSymbols.ToArray()));
+                        PlayerSettings.SetScriptingDefineSymbols(namedTarget, string.Join(";", defineSymbols.ToArray()));
                     }
                     catch (Exception e)
                     {
@@ -291,7 +297,13 @@ namespace Photon.Voice.Unity.Editor
                     continue;
                 }
 
-                var defineSymbols = PlayerSettings.GetScriptingDefineSymbolsForGroup(group)
+                UnityEditor.Build.NamedBuildTarget namedTarget;
+                if (!TryGetNamedBuildTarget(group, out namedTarget))
+                {
+                    continue;
+                }
+
+                var defineSymbols = PlayerSettings.GetScriptingDefineSymbols(namedTarget)
                     .Split(';')
                     .Select(d => d.Trim())
                     .ToList();
@@ -309,12 +321,26 @@ namespace Photon.Voice.Unity.Editor
 
                 try
                 {
-                    PlayerSettings.SetScriptingDefineSymbolsForGroup(group, string.Join(";", newDefineSymbols.ToArray()));
+                    PlayerSettings.SetScriptingDefineSymbols(namedTarget, string.Join(";", newDefineSymbols.ToArray()));
                 }
                 catch (Exception e)
                 {
                     Debug.LogErrorFormat("Could not set clean up PUN2's define symbols for build target: {0} group: {1}, {2}", target, group, e);
                 }
+            }
+        }
+
+        private static bool TryGetNamedBuildTarget(BuildTargetGroup group, out UnityEditor.Build.NamedBuildTarget namedTarget)
+        {
+            try
+            {
+                namedTarget = UnityEditor.Build.NamedBuildTarget.FromBuildTargetGroup(group);
+                return true;
+            }
+            catch (Exception)
+            {
+                namedTarget = default(UnityEditor.Build.NamedBuildTarget);
+                return false;
             }
         }
     }

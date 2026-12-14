@@ -2984,12 +2984,13 @@ namespace Photon.Pun
         {
             HashSet<GameObject> objectsWithComponent = new HashSet<GameObject>();
 
-            Component[] targetComponents = (Component[]) GameObject.FindObjectsOfType(type);
+            UnityEngine.Object[] targetComponents = GameObject.FindObjectsByType(type);
             for (int index = 0; index < targetComponents.Length; index++)
             {
-                if (targetComponents[index] != null)
+                Component component = targetComponents[index] as Component;
+                if (component != null)
                 {
-                    objectsWithComponent.Add(targetComponents[index].gameObject);
+                    objectsWithComponent.Add(component.gameObject);
                 }
             }
 
@@ -3288,7 +3289,7 @@ namespace Photon.Pun
         /// <remarks>This is done in this class, because the Editor assembly can't access PhotonHandler.</remarks>
         public static void InternalCleanPhotonMonoFromSceneIfStuck()
         {
-            PhotonHandler[] photonHandlers = GameObject.FindObjectsOfType(typeof(PhotonHandler)) as PhotonHandler[];
+            PhotonHandler[] photonHandlers = GameObject.FindObjectsByType<PhotonHandler>();
             if (photonHandlers != null && photonHandlers.Length > 0)
             {
                 Debug.Log("Cleaning up hidden PhotonHandler instances in scene. Please save the scene to fix the problem.");

@@ -74,3 +74,9 @@ crashlytics-build.properties
 # txt files
 *.txt
 *.txt.meta
+# SENEM-AI: file locali / generati
+!ProjectSettings/ProjectVersion.txt
+ProjectSettings/boot.config
+.vscode/
+*.slnx
+/[Aa]ssets/_Recovery*

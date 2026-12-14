@@ -1,4 +1,5 @@
-﻿using POpusCodec.Enums;
+﻿#pragma warning disable 0162 // Wrapper.AsyncAPI e' una costante per piattaforma: un ramo e' sempre irraggiungibile
+using POpusCodec.Enums;
 using POpusCodec;
 using System;
 

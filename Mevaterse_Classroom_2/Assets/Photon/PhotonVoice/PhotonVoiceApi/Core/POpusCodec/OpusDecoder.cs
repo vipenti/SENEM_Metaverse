@@ -1,4 +1,5 @@
-﻿using System;
+﻿#pragma warning disable 0162 // Wrapper.AsyncAPI e' una costante per piattaforma: un ramo e' sempre irraggiungibile
+using System;
 using POpusCodec.Enums;
 using System.Runtime.InteropServices;
 using Photon.Voice;

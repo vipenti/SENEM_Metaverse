@@ -178,7 +178,7 @@ namespace Photon.Pun
                     return instanceField;
                 }
 
-                instanceField = GameObject.FindObjectOfType<PunSceneViews>();
+                instanceField = GameObject.FindAnyObjectByType<PunSceneViews>();
                 if (instanceField == null)
                 {
                     instanceField = ScriptableObject.CreateInstance<PunSceneViews>();
