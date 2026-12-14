@@ -1,7 +1,9 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using Photon.Pun;
 using Photon.Realtime;
 using UnityEngine;
+using UnityEngine.Networking;
+using System.Collections;
 
 public class BoardController : MonoBehaviourPunCallbacks, IPunObservable
 {
@@ -9,6 +11,9 @@ public class BoardController : MonoBehaviourPunCallbacks, IPunObservable
     private Object[] textures;
     private string imagesPath;
     private int current = 0;
+    [SerializeField] private string backendSlideUrl = "http://127.0.0.1:5000/slide";
+    private Coroutine slidePostCoroutine;
+
     void Start()
     {
         //imagesPath = Application.persistentDataPath + "/slides";
@@ -77,17 +82,15 @@ public class BoardController : MonoBehaviourPunCallbacks, IPunObservable
     {
         if (stream.IsWriting)
         {
-            // This is the owner of the object; send the variable value to other clients
             stream.SendNext(current);
-            photonView.RPC("ChangeSlideRpc", RpcTarget.All, 0);
         }
         else
         {
-            // This is a non-owner client; receive the variable value from the owner
             current = (int)stream.ReceiveNext();
-            photonView.RPC("ChangeSlideRpc", RpcTarget.All, 0);
+            GetComponent<Renderer>().material = slides[current];
         }
     }
+
 
     /*private int ChangeCurrent(int value)
     {
@@ -120,17 +123,39 @@ public class BoardController : MonoBehaviourPunCallbacks, IPunObservable
     [PunRPC]
     public void ChangeSlideRpc(int value)
     {
+        int old = current;
+
         current += value;
 
-        if (current >= slides.Count)
-        {
-            current = 0;
-        }
+        if (current >= slides.Count) current = 0;
+        if (current < 0) current = slides.Count - 1;
 
-        if (current < 0)
-        {
-            current = slides.Count - 1;
-        }
         GetComponent<Renderer>().material = slides[current];
+
+        // ✅ Solo il presenter aggiorna il backend, e solo se la slide è cambiata davvero
+        if (PhotonNetwork.LocalPlayer.UserId == Presenter.Instance.presenterID && current != old)
+        {
+            // evita spam: se arriva un altro cambio subito, cancella la coroutine precedente
+            if (slidePostCoroutine != null) StopCoroutine(slidePostCoroutine);
+            slidePostCoroutine = StartCoroutine(PostCurrentSlide(current));
+        }
     }
+
+    private IEnumerator PostCurrentSlide(int slideIndex)
+    {
+        string json = "{\"current_slide\":" + slideIndex + "}";
+
+        using var req = new UnityWebRequest(backendSlideUrl, "POST");
+        byte[] bodyRaw = System.Text.Encoding.UTF8.GetBytes(json);
+
+        req.uploadHandler = new UploadHandlerRaw(bodyRaw);
+        req.downloadHandler = new DownloadHandlerBuffer();
+        req.SetRequestHeader("Content-Type", "application/json");
+
+        yield return req.SendWebRequest();
+
+        // debug opzionale
+        // Debug.Log("POST /slide -> " + req.result + " " + req.downloadHandler.text);
+    }
+
 }

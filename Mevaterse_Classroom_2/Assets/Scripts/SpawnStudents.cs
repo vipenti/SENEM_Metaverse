@@ -11,6 +11,7 @@ public class SpawnStudents : MonoBehaviourPunCallbacks
     private bool[] assignedSeats; // Array per tenere traccia delle sedie assegnate
     private int studentNumber;
     private List<Student> studentList;
+    private float participationLevel = 0.5f;
 
     void Awake()
     {
@@ -82,11 +83,12 @@ public class SpawnStudents : MonoBehaviourPunCallbacks
             Vector3 spawnPosition = randomChair.position + new Vector3(0, .6f, .1f);
 
             // Genera tratti casuali
-            Personality randomPersonality = (Personality)UnityEngine.Random.Range(1, System.Enum.GetValues(typeof(Personality)).Length + 1);
-            Intelligence randomIntelligence = (Intelligence)UnityEngine.Random.Range(1, System.Enum.GetValues(typeof(Intelligence)).Length + 1);
-            Interest randomInterest = (Interest)UnityEngine.Random.Range(1, System.Enum.GetValues(typeof(Interest)).Length + 1);
-            Happiness randomHappiness = (Happiness)UnityEngine.Random.Range(1, System.Enum.GetValues(typeof(Happiness)).Length + 1);
+            Personality randomPersonality = (Personality)AdaptTraitFromSlider(participationLevel);
+            Intelligence randomIntelligence = (Intelligence)AdaptTraitFromSlider(participationLevel);
+            Interest randomInterest = (Interest)AdaptTraitFromSlider(participationLevel);
+            Happiness randomHappiness = (Happiness)AdaptTraitFromSlider(participationLevel);
 
+            Debug.Log($"Participation: {participationLevel} | Student traits: {randomPersonality}, {randomIntelligence}, {randomInterest}, {randomHappiness}");
             //Logger.Instance.LogInfo($"Spawned a {randomPersonality}, {randomIntelligence}, {randomInterest}, {randomHappiness} student!");
 
             // Instanzia lo studente nella posizione specificata e con tratti casuali
@@ -122,6 +124,48 @@ public class SpawnStudents : MonoBehaviourPunCallbacks
     public void SetStudentNumber(int number)
     {
         studentNumber = number;
+    }
+
+    public void SetParticipationLevel(float value)
+    {
+        participationLevel = Mathf.Clamp01(value);
+    }
+
+    private int AdaptTraitFromSlider(float sliderValue)
+    {
+        sliderValue = Mathf.Clamp01(sliderValue);
+
+        // zona neutra
+        if (sliderValue >= 0.4f && sliderValue <= 0.6f)
+        {
+            return UnityEngine.Random.Range(1, 6); // 1..5
+        }
+
+        // verso il minimo
+        if (sliderValue < 0.4f)
+        {
+            if (sliderValue <= 0.15f)
+                return 1;
+
+            if (sliderValue <= 0.30f)
+                return UnityEngine.Random.Range(1, 3); // 1..2
+
+            return UnityEngine.Random.Range(1, 4); // 1..3
+        }
+
+        // verso il massimo
+        if (sliderValue > 0.6f)
+        {
+            if (sliderValue >= 0.85f)
+                return UnityEngine.Random.Range(4, 6); // 4..5
+
+            if (sliderValue >= 0.70f)
+                return UnityEngine.Random.Range(3, 6); // 3..5
+
+            return UnityEngine.Random.Range(2, 5); // 2..4
+        }
+
+        return UnityEngine.Random.Range(1, 6);
     }
 
     [PunRPC]

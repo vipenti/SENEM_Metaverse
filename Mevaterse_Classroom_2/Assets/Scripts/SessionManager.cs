@@ -5,6 +5,7 @@ public class SessionManager : MonoBehaviour
     public static SessionManager Instance { get; private set; }
 
     public string Subject { get; private set; } = "Default"; // Default subject if none provided
+    public float ParticipationLevel { get; private set; } = 0.5f;
 
     private void Awake()
     {
@@ -23,4 +24,11 @@ public class SessionManager : MonoBehaviour
     {
         Subject = subject;
     }
+
+    public void SetParticipationLevel(float value)
+    {
+        ParticipationLevel = Mathf.Clamp01(value);
+    }
+
+
 }

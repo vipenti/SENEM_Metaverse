@@ -14,15 +14,17 @@ public class RequestData
     public int intelligence;
     public int interest;
     public int happiness;
+    public float participation_level;
     public string audio;
 
-    public RequestData(string subject, int personality, int intelligence, int interest, int happiness, string audio)
+    public RequestData(string subject, int personality, int intelligence, int interest, int happiness, float participationLevel, string audio)
     {
         this.subject = subject;
         this.personality = personality;
         this.intelligence = intelligence;
         this.interest = interest;
         this.happiness = happiness;
+        this.participation_level = participationLevel;
         this.audio = audio;
     }
 }
@@ -52,6 +54,7 @@ public class QuestionDispatcher : MonoBehaviour
             (int)intelligence,
             (int)interest,
             (int)happiness,
+            SessionManager.Instance.ParticipationLevel,
             Convert.ToBase64String(audioData)
         );
 

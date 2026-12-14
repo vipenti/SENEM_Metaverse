@@ -36,6 +36,7 @@ public class ConnectToServer : MonoBehaviourPunCallbacks
     public TMP_InputField passwordInputField;
     public TMP_InputField studentNumberInputField;
     public Toggle isTextOnlyToggle;
+    public Slider interactionSlider;
 
     public GameObject initialGUI;
     public GameObject loggedGUI;
@@ -106,6 +107,8 @@ public class ConnectToServer : MonoBehaviourPunCallbacks
 
                 Debug.Log("Student number: " + studentNumber);
                 SessionManager.Instance.SetSubject(passwordInputField.text);
+                SessionManager.Instance.SetParticipationLevel(interactionSlider.value);
+                studentSpawner.SetParticipationLevel(interactionSlider.value);
                 CreateRoom(passwordInputField.text, studentNumber, isTextOnly);
             }
         });
@@ -126,6 +129,8 @@ public class ConnectToServer : MonoBehaviourPunCallbacks
                 return;
             }
             else 
+                SessionManager.Instance.SetSubject(passwordInputField.text);
+                SessionManager.Instance.SetParticipationLevel(interactionSlider.value);
                 JoinRoom(passwordInputField.text);
         });
 
