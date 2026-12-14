@@ -11,13 +11,12 @@ public class BoardController : MonoBehaviourPunCallbacks, IPunObservable
     private Object[] textures;
     private string imagesPath;
     private int current = 0;
-    [SerializeField] private string backendSlideUrl = "http://127.0.0.1:5000/slide";
-    [SerializeField] private string backendBaseUrl = "http://127.0.0.1:5000";
     private Coroutine slidePostCoroutine;
 
-    // Pagine del PDF caricato dal leggio (sostituiscono le slide di Resources/Images)
+    // Pagine del PDF caricato dal leggio (sostituiscono le slide di Resources/Images).
+    // Backend condiviso simlearn: immagini da /v2/classroom/lesson, testo della slide corrente a /v2/slide.
     private readonly List<Texture2D> lessonTextures = new List<Texture2D>();
-    public string LessonId { get; private set; }
+    private string[] lessonPages; // testo di ogni pagina (null = slide di default, senza testo)
     public bool IsLoadingLesson { get; private set; }
 
     void Start()
@@ -69,26 +68,40 @@ public class BoardController : MonoBehaviourPunCallbacks, IPunObservable
 
     private IEnumerator RestoreActiveLesson()
     {
-        using var req = UnityWebRequest.Get(backendBaseUrl + "/lesson/active");
+        while (!PhotonNetwork.InRoom) yield return null;
+        using var req = UnityWebRequest.Get($"{SimlearnBackend.Url}/v2/classroom/lesson/{SimlearnBackend.SessionId}");
         req.timeout = 5;
         yield return req.SendWebRequest();
-        if (req.result != UnityWebRequest.Result.Success) yield break; // server spento: restano le slide di default
+        if (req.result != UnityWebRequest.Result.Success) yield break; // nessuna lezione o server spento: slide di default
 
-        LessonStatus status = JsonUtility.FromJson<LessonStatus>(req.downloadHandler.text);
-        if (status == null || string.IsNullOrEmpty(status.lesson_id) || status.page_count <= 0) yield break;
+        LessonInfo lesson = JsonUtility.FromJson<LessonInfo>(req.downloadHandler.text);
+        if (lesson == null || lesson.page_count <= 0) yield break;
 
-        Logger.Instance.LogInfo($"Ripristino lezione \"{status.name}\" ({status.page_count} pagine)");
-        yield return LoadLessonFromServer(status.lesson_id, status.page_count, status.name);
+        Logger.Instance.LogInfo($"Ripristino lezione \"{lesson.name}\" ({lesson.page_count} pagine)");
+        yield return LoadLesson(lesson, false);
     }
 
-    // Scarica le pagine renderizzate dal server e le mette sulla lavagna, partendo dalla prima
-    public IEnumerator LoadLessonFromServer(string lessonId, int pageCount, string lessonName)
+    // Il presenter ha caricato un PDF: gli altri client scaricano le stesse pagine dal backend
+    public void AnnounceLesson()
+    {
+        photonView.RPC(nameof(LessonUploadedRpc), RpcTarget.Others);
+    }
+
+    [PunRPC]
+    private void LessonUploadedRpc()
+    {
+        StartCoroutine(RestoreActiveLesson());
+    }
+
+    // Scarica le pagine renderizzate dal backend e le mette sulla lavagna, partendo dalla prima
+    public IEnumerator LoadLesson(LessonInfo lesson, bool isNewUpload = true)
     {
         IsLoadingLesson = true;
+        string sid = SimlearnBackend.SessionId;
         var newTextures = new List<Texture2D>();
-        for (int i = 0; i < pageCount; i++)
+        for (int i = 0; i < lesson.page_count; i++)
         {
-            using var req = UnityWebRequestTexture.GetTexture($"{backendBaseUrl}/lesson/{lessonId}/page/{i}.png");
+            using var req = UnityWebRequestTexture.GetTexture($"{SimlearnBackend.Url}/v2/classroom/lesson/{sid}/page/{i}.png");
             yield return req.SendWebRequest();
             if (req.result != UnityWebRequest.Result.Success)
             {
@@ -101,8 +114,8 @@ public class BoardController : MonoBehaviourPunCallbacks, IPunObservable
             tex.wrapMode = TextureWrapMode.Clamp;
             tex.anisoLevel = 4;
             newTextures.Add(tex);
-            if ((i + 1) % 5 == 0 || i == pageCount - 1)
-                Logger.Instance.LogInfo($"Pagine sulla lavagna: {i + 1}/{pageCount}");
+            if ((i + 1) % 5 == 0 || i == lesson.page_count - 1)
+                Logger.Instance.LogInfo($"Pagine sulla lavagna: {i + 1}/{lesson.page_count}");
         }
 
         // sostituisce le slide (e libera la lezione precedente)
@@ -118,26 +131,27 @@ public class BoardController : MonoBehaviourPunCallbacks, IPunObservable
             slides.Add(mat);
         }
 
-        LessonId = lessonId;
-        current = 0;
-        GetComponent<Renderer>().material = slides[0];
-        if (slidePostCoroutine != null) StopCoroutine(slidePostCoroutine);
-        slidePostCoroutine = StartCoroutine(PostCurrentSlide(0));
+        lessonPages = lesson.pages;
+        if (isNewUpload) current = 0; // il backend riparte dalla slide 0; al ripristino resta quella sincronizzata
+        current = Mathf.Clamp(current, 0, slides.Count - 1);
+        GetComponent<Renderer>().material = slides[current];
+        if (PhotonNetwork.LocalPlayer.UserId == Presenter.Instance.presenterID && !isNewUpload)
+        {
+            if (slidePostCoroutine != null) StopCoroutine(slidePostCoroutine);
+            slidePostCoroutine = StartCoroutine(PostCurrentSlide(current));
+        }
 
         IsLoadingLesson = false;
-        Logger.Instance.LogInfo($"Lezione \"{lessonName}\" sulla lavagna ({pageCount} pagine). Usa le frecce per scorrere.");
-        LogManager.Instance.LogInfo($"Lesson PDF loaded: {lessonName} ({pageCount} pages)");
+        Logger.Instance.LogInfo($"Lezione \"{lesson.name}\" sulla lavagna ({lesson.page_count} pagine). Usa le frecce per scorrere.");
+        LogManager.Instance.LogInfo($"Lesson PDF loaded: {lesson.name} ({lesson.page_count} pages)");
     }
 
     [System.Serializable]
-    public class LessonStatus
+    public class LessonInfo
     {
-        public string lesson_id;
         public string name;
         public int page_count;
-        public string status;
-        public int summaries_ready;
-        public string error;
+        public string[] pages;
     }
     void Update()
     {
@@ -223,21 +237,19 @@ public class BoardController : MonoBehaviourPunCallbacks, IPunObservable
         }
     }
 
+    // Slide corrente al backend (stessa API della versione web): POST /v2/slide {session_id, index, text}
     private IEnumerator PostCurrentSlide(int slideIndex)
     {
-        string json = "{\"current_slide\":" + slideIndex + "}";
+        if (lessonPages == null || slideIndex < 0 || slideIndex >= lessonPages.Length) yield break; // slide di default: niente testo
 
-        using var req = new UnityWebRequest(backendSlideUrl, "POST");
-        byte[] bodyRaw = System.Text.Encoding.UTF8.GetBytes(json);
-
-        req.uploadHandler = new UploadHandlerRaw(bodyRaw);
-        req.downloadHandler = new DownloadHandlerBuffer();
-        req.SetRequestHeader("Content-Type", "application/json");
-
+        string json = JsonUtility.ToJson(new SlideRequest { session_id = SimlearnBackend.SessionId, index = slideIndex, text = lessonPages[slideIndex] ?? "" });
+        using var req = SimlearnBackend.PostJson("/v2/slide", json);
         yield return req.SendWebRequest();
-
-        // debug opzionale
-        // Debug.Log("POST /slide -> " + req.result + " " + req.downloadHandler.text);
+        if (req.result != UnityWebRequest.Result.Success)
+            Debug.LogWarning($"/v2/slide: {req.error} {req.downloadHandler.text}");
     }
+
+    [System.Serializable]
+    private class SlideRequest { public string session_id; public int index; public string text; }
 
 }

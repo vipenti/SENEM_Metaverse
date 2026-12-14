@@ -74,14 +74,6 @@ public class SmartStudentController : MonoBehaviourPun
         return (roll <= questionTriggerProbability);
     }
 
-    public void EvaluateAudioForQuestion(AudioClip audioClip)
-    {
-        if (Roll())
-        {
-            questionDispatcher.AddQuestionRequest(audioClip, this, personality, intelligence, interest, happiness);
-        }
-    }
-
     // Parlato scritto dal docente: stesso "roll" dell'audio
     public void EvaluateTextForQuestion(string spokenText)
     {

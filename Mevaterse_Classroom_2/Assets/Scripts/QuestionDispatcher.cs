@@ -6,33 +6,21 @@ using UnityEngine;
 using UnityEngine.Networking;
 using Photon.Pun;
 
+// Richiesta a POST /v2/classroom/reply (backend simlearn)
 [System.Serializable]
-public class RequestData
+public class ReplyRequest
 {
+    public string session_id;
+    public string student_id;
     public string subject;
     public int personality;
     public int intelligence;
     public int interest;
     public int happiness;
     public float participation_level;
-    public string audio;
-    public string text; // testo gia' pronto: se valorizzato il server salta la trascrizione
-    public string student_id; // per memoria personale e scambio diretto
+    public string transcript; // parole del professore (gia' trascritte una volta da prof_said)
     public string mode = "class"; // "class" (parla alla classe) o "followup" (risponde allo studente che ha la parola)
-
-    public RequestData(string subject, int personality, int intelligence, int interest, int happiness, float participationLevel, string audio, string text = "", string studentId = "", string mode = "class")
-    {
-        this.text = text;
-        this.student_id = studentId;
-        this.mode = mode;
-        this.subject = subject;
-        this.personality = personality;
-        this.intelligence = intelligence;
-        this.interest = interest;
-        this.happiness = happiness;
-        this.participation_level = participationLevel;
-        this.audio = audio;
-    }
+    public string voice; // voce Piper; null = default del server
 }
 
 public class QuestionDispatcher : MonoBehaviour
@@ -43,28 +31,26 @@ public class QuestionDispatcher : MonoBehaviour
     void Start()
     {
         studentHandler = GameObject.Find("StudentHandler").GetComponent<StudentHandler>();
-    }
-
-    public void AddQuestionRequest(AudioClip audioClip, SmartStudentController studentController, Personality personality, Intelligence intelligence, Interest interest, Happiness happiness)
-    {
-        StartCoroutine(SendAudioToServer(audioClip, studentController, personality, intelligence, interest, happiness));
+        StartCoroutine(SimlearnBackend.LoadVoices());
     }
 
     // Testo del professore gia' trascritto (voce) o scritto (tasto T)
     public void AddTextQuestionRequest(string spokenText, SmartStudentController studentController, Personality personality, Intelligence intelligence, Interest interest, Happiness happiness, string mode = "class")
     {
-        RequestData requestData = new RequestData(
-            SessionManager.Instance.Subject,
-            (int)personality,
-            (int)intelligence,
-            (int)interest,
-            (int)happiness,
-            SessionManager.Instance.ParticipationLevel,
-            "",
-            spokenText,
-            studentController.StudentId,
-            mode
-        );
+        var requestData = new ReplyRequest
+        {
+            session_id = SimlearnBackend.SessionId,
+            student_id = studentController.StudentId,
+            subject = SessionManager.Instance.Subject,
+            personality = (int)personality,
+            intelligence = (int)intelligence,
+            interest = (int)interest,
+            happiness = (int)happiness,
+            participation_level = SessionManager.Instance.ParticipationLevel,
+            transcript = spokenText,
+            mode = mode,
+            voice = SimlearnBackend.VoiceFor(studentController.StudentId)
+        };
         StartCoroutine(SendRequestToServer(requestData, studentController));
     }
 
@@ -75,19 +61,19 @@ public class QuestionDispatcher : MonoBehaviour
     public void SubmitProfessorSpeech(AudioClip clip)
     {
         // conversione sincrona: il chiamante distrugge la clip subito dopo
-        string json = "{\"audio\":\"" + Convert.ToBase64String(ConvertAudioClipToWav(clip)) + "\"}";
+        string json = JsonUtility.ToJson(new ProfSaidRequest { session_id = SimlearnBackend.SessionId, audio = Convert.ToBase64String(ConvertAudioClipToWav(clip)) });
         StartCoroutine(SubmitProfessorSpeechRoutine(json, true));
     }
 
     public void SubmitProfessorSpeech(string text)
     {
-        StartCoroutine(SubmitProfessorSpeechRoutine(JsonUtility.ToJson(new ProfSaidRequest { text = text }), false));
+        StartCoroutine(SubmitProfessorSpeechRoutine(JsonUtility.ToJson(new ProfSaidRequest { session_id = SimlearnBackend.SessionId, text = text }), false));
     }
 
     private IEnumerator SubmitProfessorSpeechRoutine(string json, bool fromAudio)
     {
         string spoken = null;
-        using (var www = PostJson(ServerUrl + "/classroom/prof_said", json))
+        using (var www = SimlearnBackend.PostJson("/v2/classroom/prof_said", json))
         {
             yield return www.SendWebRequest();
             if (www.result != UnityWebRequest.Result.Success)
@@ -99,19 +85,14 @@ public class QuestionDispatcher : MonoBehaviour
             if (res.status == "completed") spoken = res.text;
             else if (!string.IsNullOrEmpty(res.task_id))
             {
-                while (spoken == null)
+                string body = null;
+                yield return SimlearnBackend.PollResult(res.task_id, b => body = b);
+                if (body == null)
                 {
-                    using var poll = UnityWebRequest.Get($"{ServerUrl}/result/{res.task_id}");
-                    yield return poll.SendWebRequest();
-                    if (poll.result != UnityWebRequest.Result.Success)
-                    {
-                        Debug.LogError($"Trascrizione fallita: {poll.error}");
-                        yield break;
-                    }
-                    var status = JsonUtility.FromJson<TaskStatusResponse>(poll.downloadHandler.text);
-                    if (status.status == "completed") spoken = status.text ?? "";
-                    else yield return new WaitForSeconds(0.5f);
+                    Debug.LogError("Trascrizione fallita.");
+                    yield break;
                 }
+                spoken = JsonUtility.FromJson<TaskStatusResponse>(body).text ?? "";
             }
         }
 
@@ -129,152 +110,90 @@ public class QuestionDispatcher : MonoBehaviour
     // Lo studente ha effettivamente detto la sua battuta in classe
     public void PostStudentSaid(SmartStudentController student, string text, bool newThread)
     {
-        var body = new StudentSaidRequest { student_id = student.StudentId, name = student.DisplayName, text = text, new_thread = newThread };
-        StartCoroutine(FireAndForget(ServerUrl + "/classroom/student_said", JsonUtility.ToJson(body)));
+        var body = new StudentSaidRequest { session_id = SimlearnBackend.SessionId, student_id = student.StudentId, name = student.DisplayName, text = text, new_thread = newThread };
+        StartCoroutine(FireAndForget(SimlearnBackend.PostJson("/v2/classroom/student_said", JsonUtility.ToJson(body))));
     }
 
     // Nuova lezione: azzera trascritto e riassunto sul server
     public void ResetClassroom()
     {
-        StartCoroutine(FireAndForget(ServerUrl + "/classroom/reset", "{}"));
+        var www = UnityWebRequest.Delete($"{SimlearnBackend.Url}/v2/classroom/{SimlearnBackend.SessionId}");
+        StartCoroutine(FireAndForget(www));
     }
 
-    private IEnumerator FireAndForget(string url, string json)
+    private IEnumerator FireAndForget(UnityWebRequest www)
     {
-        using var www = PostJson(url, json);
-        yield return www.SendWebRequest();
-        if (www.result != UnityWebRequest.Result.Success)
-            Debug.LogWarning($"{url}: {www.error}");
-    }
-
-    private static UnityWebRequest PostJson(string url, string json)
-    {
-        var www = new UnityWebRequest(url, "POST")
+        using (www)
         {
-            uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(json)),
-            downloadHandler = new DownloadHandlerBuffer()
-        };
-        www.SetRequestHeader("Content-Type", "application/json");
-        return www;
-    }
-
-    private const string ServerUrl = "http://127.0.0.1:5000";
-
-    [Serializable] private class ProfSaidRequest { public string text; }
-    [Serializable] private class ProfSaidResponse { public string status; public string text; public string task_id; }
-    [Serializable] private class StudentSaidRequest { public string student_id; public string name; public string text; public bool new_thread; }
-
-    private IEnumerator SendAudioToServer(AudioClip audioClip, SmartStudentController studentController, Personality personality, Intelligence intelligence, Interest interest, Happiness happiness)
-    {
-        byte[] audioData = ConvertAudioClipToWav(audioClip);
-
-        RequestData requestData = new RequestData(
-            SessionManager.Instance.Subject,
-            (int)personality,
-            (int)intelligence,
-            (int)interest,
-            (int)happiness,
-            SessionManager.Instance.ParticipationLevel,
-            Convert.ToBase64String(audioData)
-        );
-
-        return SendRequestToServer(requestData, studentController);
-    }
-
-    private IEnumerator SendRequestToServer(RequestData requestData, SmartStudentController studentController)
-    {
-        string jsonData = JsonUtility.ToJson(requestData);
-        Debug.Log("Dati JSON inviati: " + jsonData);
-
-        var www = new UnityWebRequest("http://127.0.0.1:5000/generate_audio_response", "POST")
-        {
-            uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(jsonData)),
-            downloadHandler = new DownloadHandlerBuffer()
-        };
-        www.SetRequestHeader("Content-Type", "application/json");
-
-        using(www){
             yield return www.SendWebRequest();
+            if (www.result != UnityWebRequest.Result.Success)
+                Debug.LogWarning($"{www.url}: {www.error}");
+        }
+    }
 
+    [Serializable] private class ProfSaidRequest { public string session_id; public string text; public string audio; }
+    [Serializable] private class ProfSaidResponse { public string status; public string text; public string task_id; }
+    [Serializable] private class StudentSaidRequest { public string session_id; public string student_id; public string name; public string text; public bool new_thread; }
+
+    private IEnumerator SendRequestToServer(ReplyRequest requestData, SmartStudentController studentController)
+    {
+        bool isFollowup = requestData.mode == "followup";
+        string taskId;
+        using (var www = SimlearnBackend.PostJson("/v2/classroom/reply", JsonUtility.ToJson(requestData)))
+        {
+            yield return www.SendWebRequest();
             if (www.result != UnityWebRequest.Result.Success)
             {
-                Debug.LogError($"Errore nella richiesta al server: {www.error}");
+                Debug.LogError($"Errore nella richiesta al server: {www.error} {www.downloadHandler.text}");
+                if (isFollowup) studentHandler.DeliverFollowup(null, "", studentController, true);
                 yield break;
             }
+            taskId = JsonUtility.FromJson<TaskResponse>(www.downloadHandler.text).task_id;
+        }
 
-            string jsonResponse = www.downloadHandler.text;
-            Debug.Log("Risposta JSON ricevuta (task ID): " + jsonResponse);
+        string body = null;
+        yield return SimlearnBackend.PollResult(taskId, b => body = b);
+        if (body == null)
+        {
+            if (isFollowup) studentHandler.DeliverFollowup(null, "", studentController, true);
+            yield break;
+        }
+        var statusResponse = JsonUtility.FromJson<TaskStatusResponse>(body);
+        string audioBase64 = statusResponse.audio;
+        string answerText = statusResponse.text;
+        bool endExchange = statusResponse.end;
 
-            var taskResponse = JsonUtility.FromJson<TaskResponse>(jsonResponse);
-            string taskId = taskResponse.task_id;
-
-            bool isCompleted = false;
-            string audioBase64 = null;
-            string answerText = null;
-            bool endExchange = false;
-            bool isFollowup = requestData.mode == "followup";
-
-            while (!isCompleted)
+        if (!string.IsNullOrEmpty(audioBase64))
+        {
+            Debug.Log("Audio Base64 ricevuto: " + audioBase64);
+            StartCoroutine(ConvertBase64ToAudioClip(audioBase64, audioClip =>
             {
-                var statusRequest = UnityWebRequest.Get($"http://127.0.0.1:5000/result/{taskId}");
-                yield return statusRequest.SendWebRequest();
-
-                if (statusRequest.result == UnityWebRequest.Result.Success)
+                if (audioClip != null && isFollowup)
                 {
-                    var statusResponse = JsonUtility.FromJson<TaskStatusResponse>(statusRequest.downloadHandler.text);
-
-                    if (statusResponse.status == "completed")
-                    {
-                        audioBase64 = statusResponse.audio;
-                        answerText = statusResponse.text;
-                        endExchange = statusResponse.end;
-                        isCompleted = true;
-                    }
-                    else
-                    {
-                        Debug.Log("Task ancora in corso, attendo...");
-                        yield return new WaitForSeconds(1);
-                    }
+                    studentHandler.DeliverFollowup(audioClip, answerText, studentController, endExchange);
+                }
+                else if (audioClip != null)
+                {
+                    studentHandler.AddAudioToQueue(audioClip, studentController);
+                    studentHandler.AddTextToQueue(answerText, studentController);
                 }
                 else
                 {
-                    Debug.LogError($"Errore nella richiesta di stato del task: {statusRequest.error}");
-                    yield break;
+                    Debug.LogError("Errore nella conversione dell'audio in AudioClip.");
                 }
-            }
+            }));
 
-            if (!string.IsNullOrEmpty(audioBase64))
-            {
-                Debug.Log("Audio Base64 ricevuto: " + audioBase64);
-                StartCoroutine(ConvertBase64ToAudioClip(audioBase64, audioClip =>
-                {
-                    if (audioClip != null && isFollowup)
-                    {
-                        studentHandler.DeliverFollowup(audioClip, answerText, studentController, endExchange);
-                    }
-                    else if (audioClip != null)
-                    {
-                        studentHandler.AddAudioToQueue(audioClip, studentController);
-                        studentHandler.AddTextToQueue(answerText, studentController);
-                    }
-                    else
-                    {
-                        Debug.LogError("Errore nella conversione dell'audio in AudioClip.");
-                    }
-                }));
-
-            }
-            else if (string.IsNullOrEmpty(answerText))
-            {
-                // Lo studente ha scelto di stare zitto (battuta, frase di passaggio, niente da chiedere)
-                Debug.Log($"{studentController.DisplayName} resta in silenzio.");
-                if (isFollowup)
-                    studentHandler.DeliverFollowup(null, "", studentController, true);
-            }
-            else
-            {
-                Debug.LogError("Risposta audio non valida o mancante.");
-            }
+        }
+        else if (string.IsNullOrEmpty(answerText))
+        {
+            // Lo studente ha scelto di stare zitto (battuta, frase di passaggio, niente da chiedere)
+            Debug.Log($"{studentController.DisplayName} resta in silenzio.");
+            if (isFollowup)
+                studentHandler.DeliverFollowup(null, "", studentController, true);
+        }
+        else
+        {
+            Debug.LogError("Risposta audio non valida o mancante.");
         }
     }
 
@@ -288,6 +207,7 @@ public class QuestionDispatcher : MonoBehaviour
         }
 
         UnityWebRequest www = null;
+        string tempFilePath = null;
 
         try
         {
@@ -295,7 +215,7 @@ public class QuestionDispatcher : MonoBehaviour
             Debug.Log("Lunghezza dei byte audio ricevuti: " + audioData.Length);
 
             // Create a temporary file to store the audio
-            string tempFilePath = Path.Combine(Application.persistentDataPath, "tempAudio.wav");
+            tempFilePath = Path.Combine(Application.persistentDataPath, $"tempAudio_{Guid.NewGuid():N}.wav"); // risposte in parallelo
             File.WriteAllBytes(tempFilePath, audioData);
 
             // Load the audio file as an AudioClip
@@ -305,6 +225,7 @@ public class QuestionDispatcher : MonoBehaviour
         {
             Debug.LogError("Errore nella conversione dell'audio Base64 in AudioClip: " + ex.Message);
             callback(null);
+            yield break;
         }
 
         using(www)
@@ -319,6 +240,7 @@ public class QuestionDispatcher : MonoBehaviour
             }
 
             AudioClip audioClip = DownloadHandlerAudioClip.GetContent(www);
+            try { File.Delete(tempFilePath); } catch (IOException) { }
             callback(audioClip);
         }
     }

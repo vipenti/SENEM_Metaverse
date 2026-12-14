@@ -7,12 +7,12 @@ using UnityEngine;
 using UnityEngine.Networking;
 
 // Al leggio (zona "AudioBoost"), il presentatore preme E per caricare il PDF della lezione.
-// Il server lo converte in pagine (lavagna) e ne estrae il testo (contesto degli studenti).
+// Il backend condiviso (simlearn, POST /v2/classroom/lesson) lo converte in pagine (lavagna) e ne salva il testo
+// come slide della sessione (contesto degli studenti, lo stesso usato dalla versione web).
 // Aggiunto a runtime al player locale da SpeakerBoost.
 public class LessonLoader : MonoBehaviour
 {
     public const KeyCode LoadKey = KeyCode.E;
-    private const string ServerUrl = "http://127.0.0.1:5000";
 
     private SpeakerBoost speakerBoost;
     private TextChat textChat;
@@ -61,7 +61,8 @@ public class LessonLoader : MonoBehaviour
         string fileName = Path.GetFileName(path);
         Logger.Instance.LogInfo($"Carico \"{fileName}\" ({pdf.Length / 1024} KB)...");
 
-        using (var req = new UnityWebRequest(ServerUrl + "/lesson/upload", "POST"))
+        string sid = SimlearnBackend.SessionId;
+        using (var req = new UnityWebRequest($"{SimlearnBackend.Url}/v2/classroom/lesson?session_id={sid}", "POST"))
         {
             req.uploadHandler = new UploadHandlerRaw(pdf);
             req.downloadHandler = new DownloadHandlerBuffer();
@@ -78,36 +79,18 @@ public class LessonLoader : MonoBehaviour
                 yield break;
             }
 
-            var status = JsonUtility.FromJson<BoardController.LessonStatus>(req.downloadHandler.text);
+            var lesson = JsonUtility.FromJson<BoardController.LessonInfo>(req.downloadHandler.text);
             if (board != null)
-                yield return board.LoadLessonFromServer(status.lesson_id, status.page_count, status.name);
-            Logger.Instance.LogInfo("Gli studenti stanno leggendo il materiale (riassunti in preparazione)...");
-            StartCoroutine(WatchProcessing(status.lesson_id));
+            {
+                yield return board.LoadLesson(lesson);
+                board.AnnounceLesson(); // gli altri client scaricano le stesse pagine
+            }
+            int empty = 0;
+            foreach (var t in lesson.pages) if (string.IsNullOrWhiteSpace(t)) empty++;
+            if (empty > 0)
+                Logger.Instance.LogWarning($"{empty} pagine senza testo (immagini/scansioni): gli studenti non ne conoscono il contenuto.");
         }
         busy = false;
-    }
-
-    // Avvisa quando il server ha finito i riassunti delle pagine
-    private IEnumerator WatchProcessing(string lessonId)
-    {
-        for (int i = 0; i < 600; i++) // max ~20 minuti
-        {
-            yield return new WaitForSeconds(2f);
-            using var req = UnityWebRequest.Get($"{ServerUrl}/lesson/{lessonId}/status");
-            yield return req.SendWebRequest();
-            if (req.result != UnityWebRequest.Result.Success) yield break;
-            var s = JsonUtility.FromJson<BoardController.LessonStatus>(req.downloadHandler.text);
-            if (s.status == "ready")
-            {
-                Logger.Instance.LogInfo($"Materiale della lezione pronto ({s.page_count} pagine).");
-                yield break;
-            }
-            if (s.status == "error")
-            {
-                Logger.Instance.LogWarning("Riassunti non completati: gli studenti useranno il testo grezzo delle pagine.");
-                yield break;
-            }
-        }
     }
 
     // ------------------------------------------------ file picker
