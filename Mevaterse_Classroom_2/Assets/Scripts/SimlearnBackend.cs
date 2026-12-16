@@ -8,7 +8,7 @@ using UnityEngine.Networking;
 
 // Backend condiviso con la versione web (repo simlearn, endpoint /v2/...).
 // URL: variabile d'ambiente SENEM_BACKEND_URL o argomento "-backend http://host:5000"; default http://127.0.0.1:5000.
-// Sessione: una per stanza Photon ("unity-<nome stanza>"), cosi' tutti i client della stanza condividono
+// Sessione: una per stanza Photon ("unity-<nome stanza>", o quella data dal server col codice docente), cosi' tutti i client della stanza condividono
 // slide, trascritto della lezione e riassunto.
 public static class SimlearnBackend
 {
@@ -30,23 +30,52 @@ public static class SimlearnBackend
         }
     }
 
+    // Con il login a codice (StudySession) la sessione la dà il server (POST /v2/session) e passa agli altri
+    // client nelle proprietà della stanza; senza, è "unity-<nome stanza>" come prima.
     public static string SessionId
     {
         get
         {
-            string room = PhotonNetwork.InRoom ? PhotonNetwork.CurrentRoom.Name : "offline";
-            string id = "unity-" + Regex.Replace(room ?? "", "[^A-Za-z0-9_-]", "_");
-            return id.Length > 64 ? id.Substring(0, 64) : id;
+            if (PhotonNetwork.InRoom)
+            {
+                if (PhotonNetwork.CurrentRoom.CustomProperties.TryGetValue(StudySession.RoomKey, out object sid) &&
+                    sid is string s && s.Length > 0) return s;
+                return SessionIdFor(PhotonNetwork.CurrentRoom.Name);
+            }
+            return StudySession.SessionId ?? SessionIdFor("offline");
         }
     }
 
-    // Voce Piper stabile per studente, scelta tra quelle installate sul server (null = voce di default del server)
-    public static string VoiceFor(string studentId)
+    // Sessione della stanza che si chiamerà così (la home carica le slide prima di creare la stanza)
+    public static string SessionIdFor(string roomName)
+    {
+        string id = "unity-" + Regex.Replace(roomName ?? "", "[^A-Za-z0-9_-]", "_");
+        return id.Length > 64 ? id.Substring(0, 64) : id;
+    }
+
+    // Voce Piper stabile per studente, scelta tra quelle installate sul server (null = voce di default del server).
+    // Se si sa il genere dello studente, solo tra le voci dello stesso genere (prima una ragazza poteva avere "riccardo").
+    public static string VoiceFor(string studentId, bool? female = null)
     {
         if (voices == null || voices.Length == 0) return null;
+        var candidates = new System.Collections.Generic.List<string>();
+        if (female.HasValue)
+            foreach (string v in voices) if (VoiceIsFemale(v) == female) candidates.Add(v);
+        if (candidates.Count == 0) candidates.AddRange(voices);
         int h = 0;
         foreach (char c in studentId ?? "") h = unchecked(h * 31 + c);
-        return voices[(h & 0x7fffffff) % voices.Length];
+        return candidates[(h & 0x7fffffff) % candidates.Count];
+    }
+
+    // Genere di una voce Piper dal nome del parlante ("it_IT-paola-medium"); null se non si sa
+    private static readonly string[] FemaleSpeakers = { "paola", "giulia", "maria", "anna", "sara", "chiara", "elena", "francesca", "laura", "lucia" };
+    private static readonly string[] MaleSpeakers = { "riccardo", "marco", "luca", "giovanni", "paolo", "giuseppe", "andrea", "matteo", "francesco", "antonio" };
+    public static bool? VoiceIsFemale(string voice)
+    {
+        string v = (voice ?? "").ToLowerInvariant();
+        foreach (string n in FemaleSpeakers) if (v.Contains("-" + n)) return true;
+        foreach (string n in MaleSpeakers) if (v.Contains("-" + n)) return false;
+        return null;
     }
 
     public static IEnumerator LoadVoices()

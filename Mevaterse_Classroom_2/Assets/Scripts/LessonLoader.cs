@@ -6,7 +6,8 @@ using Photon.Pun;
 using UnityEngine;
 using UnityEngine.Networking;
 
-// Al leggio (zona "AudioBoost"), il presentatore preme E per caricare il PDF della lezione.
+// Le slide si scelgono nella home (HomeMenu + LessonSlidesPrep), prima di creare la lezione.
+// Durante la lezione, al leggio (zona "AudioBoost"), il presentatore può ancora premere E per cambiare il PDF.
 // Il backend condiviso (simlearn, POST /v2/classroom/lesson) lo converte in pagine (lavagna), ne salva il testo
 // come slide della sessione e poi fa "guardare" ogni pagina al modello vision (grafici, schemi, immagini).
 // Aggiunto a runtime al player locale da SpeakerBoost.
@@ -70,6 +71,7 @@ public class LessonLoader : MonoBehaviour
             req.SetRequestHeader("X-Filename", Uri.EscapeDataString(fileName)); // header solo ASCII
             req.timeout = 300;
             yield return req.SendWebRequest();
+            if (StudySession.CheckRevoked(req)) { busy = false; yield break; }
 
             if (req.result != UnityWebRequest.Result.Success)
             {
@@ -80,6 +82,7 @@ public class LessonLoader : MonoBehaviour
             }
 
             var lesson = JsonUtility.FromJson<BoardController.LessonInfo>(req.downloadHandler.text);
+            StudyLog.Pdf(path); // studio: anche il PDF cambiato a lezione in corso (facoltativo)
             if (board != null)
             {
                 yield return board.LoadLesson(lesson);
@@ -91,7 +94,7 @@ public class LessonLoader : MonoBehaviour
 
     // ------------------------------------------------ file picker
 
-    private static string PickPdf()
+    public static string PickPdf()
     {
 #if UNITY_EDITOR
         return UnityEditor.EditorUtility.OpenFilePanel("Scegli il PDF della lezione", "", "pdf");

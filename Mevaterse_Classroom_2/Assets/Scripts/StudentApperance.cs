@@ -17,6 +17,18 @@ public class StudentApperance : MonoBehaviourPun
     
     private ColorData colorData;
 
+    // Nome e genere decisi nella configurazione della classe (SpawnStudents.SetRoster)
+    private string presetName;
+    private bool? presetFemale;
+    private int presetSeed;   // != 0: aspetto salvato con la classe del codice, sempre uguale (StudySession)
+
+    public void SetIdentity(string studentName, bool female, int appearanceSeed = 0)
+    {
+        presetName = studentName;
+        presetFemale = female;
+        presetSeed = appearanceSeed;
+    }
+
     void Start()
     {
         colorData = GameObject.Find("ColorData").GetComponent<ColorData>();;
@@ -33,7 +45,11 @@ public class StudentApperance : MonoBehaviourPun
         studentData = new StudentData();
 
         if(photonView.IsMine)
-        {   
+        {
+            // con un seme le scelte casuali qui sotto escono sempre uguali (stessa classe in ogni lezione del codice)
+            Random.State outer = Random.state;
+            if (presetSeed != 0) Random.InitState(presetSeed);
+
             studentData.selectedHaircut = SelectRandomMesh(haircuts);
             studentData.selectedUniform = SelectRandomMesh(uniforms);
             studentData.selectedEyes = SelectRandomMesh(eyes);
@@ -42,6 +58,37 @@ public class StudentApperance : MonoBehaviourPun
             studentData.selectedGlasses = SelectRandomMesh(glasses);
 
             SetRandomColors();
+
+            // Nome simulato, coerente con l'aspetto (Body2 = uniforme con la gonna; Beard1/6 sono vuote)
+            if (presetFemale == false && uniforms[studentData.selectedUniform].name == "Body2")
+            {
+                // studente scelto come maschio: pantaloni
+                int trousers = uniforms.FindIndex(u => u.name != "Body2");
+                if (trousers >= 0)
+                {
+                    studentData.selectedUniform = trousers;
+                    SelectMesh(uniforms, trousers);
+                    SetRandomColors(); // i colori vanno sui materiali della nuova uniforme
+                }
+            }
+            bool skirt = uniforms[studentData.selectedUniform].name == "Body2";
+            if (skirt || presetFemale == true)
+            {
+                // con la gonna niente barba: prima variante vuota (prima la barba usciva a caso su 2/3 delle studentesse)
+                int noBeard = beards.FindIndex(b => b.sharedMesh == null || b.sharedMesh.vertexCount == 0);
+                if (noBeard >= 0)
+                {
+                    studentData.selectedBeard = noBeard;
+                    SelectMesh(beards, noBeard);
+                }
+            }
+            Mesh beardMesh = beards[studentData.selectedBeard].sharedMesh;
+            bool beard = beardMesh != null && beardMesh.vertexCount > 0;
+            studentData.studentName = !string.IsNullOrEmpty(presetName)
+                ? presetName
+                : StudentNames.Pick(skirt ? true : beard ? false : (bool?)null);
+            ApplyName();
+            if (presetSeed != 0) Random.state = outer;
 
             string studentString = JsonUtility.ToJson(studentData);
             photonView.RPC("SetStudentData", RpcTarget.OthersBuffered, (string)studentString);
@@ -63,6 +110,20 @@ public class StudentApperance : MonoBehaviourPun
         SelectMesh(glasses, studentData.selectedGlasses);
 
         SetColors();
+        ApplyName();
+    }
+
+    private void ApplyName()
+    {
+        SmartStudentController controller = GetComponent<SmartStudentController>();
+        if (controller != null && !string.IsNullOrEmpty(studentData.studentName))
+        {
+            // genere: quello scelto nella configurazione, altrimenti dal nome, altrimenti dalla gonna
+            bool? female = presetFemale ?? StudentNames.IsFemale(studentData.studentName);
+            if (female == null && uniforms != null && studentData.selectedUniform < uniforms.Count && uniforms[studentData.selectedUniform] != null)
+                female = uniforms[studentData.selectedUniform].name == "Body2" ? true : (bool?)null;
+            controller.SetName(studentData.studentName, female);
+        }
     }
 
     private void SelectMesh(List<SkinnedMeshRenderer> list, int selected)
@@ -253,4 +314,6 @@ class StudentData{
                 tieColor,
                 lipsColor,
                 glassesColor;
+
+    public string studentName; // nome simulato, vedi StudentNames
 }

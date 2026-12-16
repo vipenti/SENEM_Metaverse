@@ -8,8 +8,6 @@ public class CameraController : MonoBehaviour
     private Vector3 startPosition = new Vector3(0, 1, -9.99f);
     private Vector3 offset = Vector3.zero;
 
-    private bool showNames = true;
-
     public Vector3 start;
     public Vector3 end;
     public float movementSpeed = 5f;
@@ -31,19 +29,7 @@ public class CameraController : MonoBehaviour
         transform.position = target.transform.position + height + offset;
         transform.rotation = Quaternion.Euler(transform.eulerAngles.x, target.transform.rotation.eulerAngles.y, transform.eulerAngles.z);
 
-        if(Input.GetKeyUp(KeyCode.LeftShift) && showNames == true)
-        {
-            foreach (GameObject name in GameObject.FindGameObjectsWithTag("PlayerName"))
-                name.GetComponent<TMP_Text>().enabled = false;            
-            showNames = false;
-        }
-
-        else if (Input.GetKeyUp(KeyCode.LeftShift) && showNames == false)
-        {
-            foreach (GameObject name in GameObject.FindGameObjectsWithTag("PlayerName"))
-                name.GetComponent<TMP_Text>().enabled = true;
-            showNames = true;
-        }
+        // Shift (mostra/nascondi nomi) ora è gestito da StudentLabelManager
 
         scrollValue = Input.GetAxis("Mouse ScrollWheel") * movementSpeed;
         if (scrollValue != 0)

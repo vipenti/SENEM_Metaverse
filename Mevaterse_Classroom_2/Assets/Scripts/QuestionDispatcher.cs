@@ -18,13 +18,20 @@ public class ReplyRequest
     public int interest;
     public int happiness;
     public float participation_level;
+    // Le 12 caratteristiche dello studente (StudentProfile, valori 1..5). I 4 tratti qui sopra ne sono la sintesi
+    // (formula di Marco) e restano perché il server li vuole; un server che non conosce questo campo lo ignora.
+    public StudentProfile characteristics;
     public string transcript; // parole del professore (gia' trascritte una volta da prof_said)
-    public string mode = "class"; // "class" (parla alla classe) o "followup" (risponde allo studente che ha la parola)
+    public string mode = "class"; // "class" (parla alla classe), "followup" (risponde allo studente che ha la parola),
+                                  // "called" (studente chiamato dal prof senza mano alzata: risponde alla sua domanda; /v2/queue/answer)
     public string voice; // voce Piper; null = default del server
 }
 
 public class QuestionDispatcher : MonoBehaviour
 {
+    // Il server non ha /v2/queue/answer: lo studente chiamato risponde in modalità "followup" (azzerato a ogni lezione)
+    public static bool answerMissing;
+
     private StudentHandler studentHandler;
     private bool isTextOnly = false;
 
@@ -47,9 +54,10 @@ public class QuestionDispatcher : MonoBehaviour
             interest = (int)interest,
             happiness = (int)happiness,
             participation_level = SessionManager.Instance.ParticipationLevel,
+            characteristics = studentController.Profile,
             transcript = spokenText,
             mode = mode,
-            voice = SimlearnBackend.VoiceFor(studentController.StudentId)
+            voice = studentController.Voice
         };
         StartCoroutine(SendRequestToServer(requestData, studentController));
     }
@@ -61,8 +69,10 @@ public class QuestionDispatcher : MonoBehaviour
     public void SubmitProfessorSpeech(AudioClip clip)
     {
         // conversione sincrona: il chiamante distrugge la clip subito dopo
-        string json = JsonUtility.ToJson(new ProfSaidRequest { session_id = SimlearnBackend.SessionId, audio = Convert.ToBase64String(ConvertAudioClipToWav(clip)) });
+        string audio = Convert.ToBase64String(ConvertAudioClipToWav(clip));
+        string json = JsonUtility.ToJson(new ProfSaidRequest { session_id = SimlearnBackend.SessionId, audio = audio });
         StartCoroutine(SubmitProfessorSpeechRoutine(json, true));
+        StudyLog.Segment(audio, (long)(clip.length * 1000f)); // studio: l'audio di ogni clip del prof (facoltativo, sezione 7)
     }
 
     public void SubmitProfessorSpeech(string text)
@@ -76,6 +86,7 @@ public class QuestionDispatcher : MonoBehaviour
         using (var www = SimlearnBackend.PostJson("/v2/classroom/prof_said", json))
         {
             yield return www.SendWebRequest();
+            if (StudySession.CheckRevoked(www)) yield break;
             if (www.result != UnityWebRequest.Result.Success)
             {
                 Debug.LogError($"Errore nell'invio del parlato del professore: {www.error}");
@@ -104,12 +115,50 @@ public class QuestionDispatcher : MonoBehaviour
         if (fromAudio)
             Logger.Instance.LogInfo($"<color=#7FD4FF>Tu (trascritto)</color>: <i>{spoken}</i>");
 
-        studentHandler.RouteProfessorSpeech(spoken);
+        ClassTimeline.Advance(); // le domande chieste prima di questo momento diventano "vecchie"
+
+        // Che tipo di frase è (domanda alla classe, spiegazione, retorica, logistica)? Solo se parla alla classe.
+        string utteranceType = "statement";
+        if (studentHandler.FloorHolder == null)
+            yield return ClassifyProfessorSpeech(spoken, t => utteranceType = t);
+        studentHandler.RouteProfessorSpeech(spoken, utteranceType);
     }
+
+    // POST /v2/queue/classify {session_id, text} -> {type, topic}. 404 = il server non ce l'ha (flag spento):
+    // da lì in poi per questa lezione non lo chiedo più. Errori o lentezza: "statement", come prima.
+    public static bool classifyMissing;
+
+    private IEnumerator ClassifyProfessorSpeech(string text, Action<string> done)
+    {
+        if (classifyMissing) { done("statement"); yield break; }
+        string json = JsonUtility.ToJson(new ClassifyRequest { session_id = SimlearnBackend.SessionId, text = text });
+        using (var www = SimlearnBackend.PostJson("/v2/queue/classify", json))
+        {
+            www.timeout = 4;
+            yield return www.SendWebRequest();
+            if (www.responseCode == 404 || www.responseCode == 405)
+            {
+                classifyMissing = true;
+                Debug.Log("[backend] /v2/queue/classify non c'è: le frasi del professore sono tutte spiegazioni.");
+                done("statement");
+                yield break;
+            }
+            if (www.result != UnityWebRequest.Result.Success) { done("statement"); yield break; }
+            var res = JsonUtility.FromJson<ClassifyResponse>(www.downloadHandler.text);
+            string type = string.IsNullOrEmpty(res.type) ? "statement" : res.type;
+            Debug.Log($"[backend] frase del professore: {type}{(string.IsNullOrEmpty(res.topic) ? "" : " (" + res.topic + ")")}");
+            done(type);
+        }
+    }
+
+    [Serializable] private class ClassifyRequest { public string session_id; public string text; }
+    [Serializable] private class ClassifyResponse { public string type; public string topic; public string error; }
 
     // Lo studente ha effettivamente detto la sua battuta in classe
     public void PostStudentSaid(SmartStudentController student, string text, bool newThread)
     {
+        ClassTimeline.Advance();
+        studentHandler.OnStudentSaid(student, text); // chi voleva chiedere la stessa cosa abbassa la mano
         var body = new StudentSaidRequest { session_id = SimlearnBackend.SessionId, student_id = student.StudentId, name = student.DisplayName, text = text, new_thread = newThread };
         StartCoroutine(FireAndForget(SimlearnBackend.PostJson("/v2/classroom/student_said", JsonUtility.ToJson(body))));
     }
@@ -137,18 +186,47 @@ public class QuestionDispatcher : MonoBehaviour
 
     private IEnumerator SendRequestToServer(ReplyRequest requestData, SmartStudentController studentController)
     {
-        bool isFollowup = requestData.mode == "followup";
-        string taskId;
-        using (var www = SimlearnBackend.PostJson("/v2/classroom/reply", JsonUtility.ToJson(requestData)))
+        bool isCalled = requestData.mode == "called";
+        bool isFollowup = requestData.mode != "class"; // anche "called": la risposta va a chi ha la parola
+        string taskId = null;
+
+        // Studente chiamato dal professore: endpoint dedicato se il server ce l'ha (nuovo, /v2/queue/*)
+        if (isCalled && !answerMissing)
         {
-            yield return www.SendWebRequest();
-            if (www.result != UnityWebRequest.Result.Success)
+            using (var www = SimlearnBackend.PostJson("/v2/queue/answer", JsonUtility.ToJson(requestData)))
             {
-                Debug.LogError($"Errore nella richiesta al server: {www.error} {www.downloadHandler.text}");
-                if (isFollowup) studentHandler.DeliverFollowup(null, "", studentController, true);
-                yield break;
+                yield return www.SendWebRequest();
+                if (StudySession.CheckRevoked(www)) yield break;
+                if (www.responseCode == 404 || www.responseCode == 405)
+                {
+                    answerMissing = true;
+                    Debug.Log("[backend] /v2/queue/answer non c'è: lo studente chiamato risponde come followup.");
+                }
+                else if (www.result != UnityWebRequest.Result.Success)
+                {
+                    Debug.LogError($"Errore nella richiesta al server: {www.error} {www.downloadHandler.text}");
+                    studentHandler.DeliverFollowup(null, "", studentController, true);
+                    yield break;
+                }
+                else taskId = JsonUtility.FromJson<TaskResponse>(www.downloadHandler.text).task_id;
             }
-            taskId = JsonUtility.FromJson<TaskResponse>(www.downloadHandler.text).task_id;
+        }
+
+        if (taskId == null)
+        {
+            if (isCalled) requestData.mode = "followup"; // il /reply attuale accetta solo class|followup
+            using (var www = SimlearnBackend.PostJson("/v2/classroom/reply", JsonUtility.ToJson(requestData)))
+            {
+                yield return www.SendWebRequest();
+                if (StudySession.CheckRevoked(www)) yield break;
+                if (www.result != UnityWebRequest.Result.Success)
+                {
+                    Debug.LogError($"Errore nella richiesta al server: {www.error} {www.downloadHandler.text}");
+                    if (isFollowup) studentHandler.DeliverFollowup(null, "", studentController, true);
+                    yield break;
+                }
+                taskId = JsonUtility.FromJson<TaskResponse>(www.downloadHandler.text).task_id;
+            }
         }
 
         string body = null;
@@ -162,6 +240,13 @@ public class QuestionDispatcher : MonoBehaviour
         string audioBase64 = statusResponse.audio;
         string answerText = statusResponse.text;
         bool endExchange = statusResponse.end;
+        // id della battuta per il log dello studio: quello del server se lo manda, altrimenti l'id del task
+        string questionId = !string.IsNullOrEmpty(statusResponse.question_id) ? statusResponse.question_id : taskId;
+        // per il log della lezione: tipo di battuta (domanda di un certo stile, o risposta a una domanda del prof)
+        bool isAnswer = statusResponse.reply_to_class_question;
+        string meta = isAnswer ? "risposta alla domanda del prof"
+                    : !string.IsNullOrEmpty(statusResponse.style) ? $"domanda, stile {statusResponse.style}"
+                    : !string.IsNullOrEmpty(statusResponse.kind) ? statusResponse.kind : null;
 
         if (!string.IsNullOrEmpty(audioBase64))
         {
@@ -170,15 +255,17 @@ public class QuestionDispatcher : MonoBehaviour
             {
                 if (audioClip != null && isFollowup)
                 {
-                    studentHandler.DeliverFollowup(audioClip, answerText, studentController, endExchange);
+                    // chi è stato chiamato apre un nuovo scambio con la sua risposta
+                    studentHandler.DeliverFollowup(audioClip, answerText, studentController, endExchange, isCalled, questionId);
                 }
                 else if (audioClip != null)
                 {
-                    studentHandler.AddAudioToQueue(audioClip, studentController);
-                    studentHandler.AddTextToQueue(answerText, studentController);
+                    // passa dal controllo dei doppioni prima di alzare la mano
+                    studentHandler.AddQuestionToQueue(audioClip, answerText, studentController, isAnswer, meta, questionId);
                 }
                 else
                 {
+                    studentController.QuestionArrived();
                     Debug.LogError("Errore nella conversione dell'audio in AudioClip.");
                 }
             }));
@@ -188,6 +275,7 @@ public class QuestionDispatcher : MonoBehaviour
         {
             // Lo studente ha scelto di stare zitto (battuta, frase di passaggio, niente da chiedere)
             Debug.Log($"{studentController.DisplayName} resta in silenzio.");
+            studentController.QuestionArrived();
             if (isFollowup)
                 studentHandler.DeliverFollowup(null, "", studentController, true);
         }
@@ -198,7 +286,7 @@ public class QuestionDispatcher : MonoBehaviour
     }
 
     // Converted to coroutine to handle the asynchronous conversion with UnityWebRequest
-    private IEnumerator ConvertBase64ToAudioClip(string audioBase64, Action<AudioClip> callback)
+    public IEnumerator ConvertBase64ToAudioClip(string audioBase64, Action<AudioClip> callback)
     {
         if (string.IsNullOrEmpty(audioBase64))
         {
@@ -300,5 +388,9 @@ public class QuestionDispatcher : MonoBehaviour
         public string audio;
         public string text;
         public bool end; // lo studente chiude lo scambio diretto
+        public string kind;  // dubbio, esempio, risposta, nessuno...
+        public string style; // stile della domanda (flag SIMLEARN_QUESTION_STYLES)
+        public bool reply_to_class_question; // è una risposta a una domanda del prof alla classe
+        public string question_id; // id della battuta generata (server unito con il log dello studio); se manca, task_id
     }
 }

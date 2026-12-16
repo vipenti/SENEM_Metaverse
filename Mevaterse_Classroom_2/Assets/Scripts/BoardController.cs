@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using Photon.Pun;
 using Photon.Realtime;
 using UnityEngine;
@@ -60,9 +60,19 @@ public class BoardController : MonoBehaviourPunCallbacks, IPunObservable
                 Logger.Instance.LogError("No slides found in " + imagesPath);
         }*/
 
+        defaultSlides.AddRange(slides);
         GetComponent<Renderer>().material = slides[0];
 
-        // Se sul server c'e' gia' una lezione caricata, la ripristina
+        // Se sul server c'e' gia' una lezione caricata, la ripristina (altrimenti lo fa OnJoinedRoom)
+        if (PhotonNetwork.InRoom) StartCoroutine(RestoreActiveLesson());
+    }
+
+    // Slide di Resources/Images, per le lezioni senza PDF
+    private readonly List<Material> defaultSlides = new List<Material>();
+
+    // Entrando in aula (creata o raggiunta) la lavagna mostra le slide che la home ha caricato per questo argomento
+    public override void OnJoinedRoom()
+    {
         StartCoroutine(RestoreActiveLesson());
     }
 
@@ -72,13 +82,30 @@ public class BoardController : MonoBehaviourPunCallbacks, IPunObservable
         using var req = UnityWebRequest.Get($"{SimlearnBackend.Url}/v2/classroom/lesson/{SimlearnBackend.SessionId}");
         req.timeout = 5;
         yield return req.SendWebRequest();
-        if (req.result != UnityWebRequest.Result.Success) yield break; // nessuna lezione o server spento: slide di default
+        if (req.result != UnityWebRequest.Result.Success)
+        {
+            // nessuna lezione per questo argomento: via le slide di una lezione precedente. Server spento: si lascia com'è.
+            if (req.responseCode == 404) ShowDefaultSlides();
+            yield break;
+        }
 
         LessonInfo lesson = JsonUtility.FromJson<LessonInfo>(req.downloadHandler.text);
-        if (lesson == null || lesson.page_count <= 0) yield break;
+        if (lesson == null || lesson.page_count <= 0) { ShowDefaultSlides(); yield break; }
 
         Logger.Instance.LogInfo($"Ripristino lezione \"{lesson.name}\" ({lesson.page_count} pagine)");
         yield return LoadLesson(lesson, false);
+    }
+
+    private void ShowDefaultSlides()
+    {
+        if (lessonTextures.Count == 0 || IsLoadingLesson) return;
+        foreach (var t in lessonTextures) Destroy(t);
+        lessonTextures.Clear();
+        lessonPages = null;
+        slides.Clear();
+        slides.AddRange(defaultSlides);
+        current = 0;
+        GetComponent<Renderer>().material = slides[0];
     }
 
     // Il presenter ha caricato un PDF: gli altri client scaricano le stesse pagine dal backend
@@ -268,6 +295,7 @@ public class BoardController : MonoBehaviourPunCallbacks, IPunObservable
         // ✅ Solo il presenter aggiorna il backend, e solo se la slide è cambiata davvero
         if (PhotonNetwork.LocalPlayer.UserId == Presenter.Instance.presenterID && current != old)
         {
+            StudyLog.SlideChange(old, current);
             // evita spam: se arriva un altro cambio subito, cancella la coroutine precedente
             if (slidePostCoroutine != null) StopCoroutine(slidePostCoroutine);
             slidePostCoroutine = StartCoroutine(PostCurrentSlide(current));
@@ -282,7 +310,10 @@ public class BoardController : MonoBehaviourPunCallbacks, IPunObservable
         string json = JsonUtility.ToJson(new SlideRequest { session_id = SimlearnBackend.SessionId, index = slideIndex, text = lessonPages[slideIndex] ?? "" });
         using var req = SimlearnBackend.PostJson("/v2/slide", json);
         yield return req.SendWebRequest();
-        if (req.result != UnityWebRequest.Result.Success)
+        if (StudySession.CheckRevoked(req)) yield break;
+        if (req.responseCode == 403 && req.downloadHandler.text.Contains("unknown session"))
+            Logger.Instance.LogError("Il server non riconosce questa lezione (serve il codice docente, o la sessione è scaduta dopo 12 ore): gli studenti non vedono le slide.");
+        else if (req.result != UnityWebRequest.Result.Success)
             Debug.LogWarning($"/v2/slide: {req.error} {req.downloadHandler.text}");
     }
 
