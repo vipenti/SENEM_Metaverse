@@ -2123,6 +2123,7 @@ GameObject:
   - component: {fileID: 3454065447111200833}
   - component: {fileID: 5962960645159405201}
   - component: {fileID: 3307938740233800537}
+  - component: {fileID: 6156246933374157733}
   m_Layer: 0
   m_Name: Player
   m_TagString: Player
@@ -2337,6 +2338,7 @@ MonoBehaviour:
   - {fileID: 4493374401859225587}
   - {fileID: -3450968785330451029}
   - {fileID: 3593229114075888432}
+  - {fileID: 6156246933374157733}
   sceneViewId: 0
   InstantiationId: 0
   isRuntimeInstantiated: 0
@@ -2682,6 +2684,18 @@ AudioSource:
     m_PreInfinity: 2
     m_PostInfinity: 2
     m_RotationOrder: 4
+--- !u!114 &6156246933374157733
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2828356892150524919}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 69e31c78ddc093d42a28cd456bfb101c, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::AvatarHandIK
 --- !u!1 &2905738961836180820
 GameObject:
   m_ObjectHideFlags: 0
@@ -3418,7 +3432,7 @@ MonoBehaviour:
   m_linkedTextComponent: {fileID: 0}
   parentLinkedComponent: {fileID: 0}
   m_enableKerning: 1
-  m_ActiveFontFeatures: 00000000
+  m_ActiveFontFeatures: 6e72656b
   m_enableExtraPadding: 0
   checkPaddingRequired: 0
   m_isRichText: 1
@@ -6199,7 +6213,7 @@ MonoBehaviour:
   m_linkedTextComponent: {fileID: 0}
   parentLinkedComponent: {fileID: 0}
   m_enableKerning: 1
-  m_ActiveFontFeatures: 00000000
+  m_ActiveFontFeatures: 6e72656b
   m_enableExtraPadding: 0
   checkPaddingRequired: 0
   m_isRichText: 1

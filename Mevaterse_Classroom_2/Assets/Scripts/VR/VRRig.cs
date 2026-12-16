@@ -61,7 +61,7 @@ public class VRRig : MonoBehaviour
 
         ConvertCanvases();
         Logger.Instance.LogInfo("<color=#7FD1FF>VR: stick sx cammina, stick dx gira, grilletto dx microfono, " +
-                                "A domanda, B chiude scambio, X siediti, Y ricentra, grip slide</color>");
+                                "A domanda (punta uno studente col controller per sceglierlo), B chiude scambio, X siediti, Y ricentra, grip slide</color>");
     }
 
     private void LateUpdate()
