@@ -346,7 +346,7 @@ public class StudentHandler : MonoBehaviourPunCallbacks
             string hands = queue.Count == 1 ? "1 mano alzata" : $"{queue.Count} mani alzate";
             hint = VRSession.Active
                 ? $"<b>{hands}</b>   <color=#9AA8BD>A: la n° 1 o chi punti col controller</color>"
-                : $"<b>{hands}</b>   <color=#9AA8BD>Spazio: n° 1  ·  tasti 1-{Mathf.Min(9, queue.Count)}  ·  clic su uno studente</color>";
+                : $"<b>{hands}</b>   <color=#9AA8BD>mira e clic (o Spazio)  ·  Spazio senza mirare: n° 1  ·  tasti 1-{Mathf.Min(9, queue.Count)}</color>";
         }
         if (hint == queueHint) return;
         queueHint = hint;

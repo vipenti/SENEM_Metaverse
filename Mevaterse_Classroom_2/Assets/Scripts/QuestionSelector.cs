@@ -60,7 +60,17 @@ public class QuestionSelector : MonoBehaviour
         if (chat != null) textChat = chat.GetComponent<TextChat>();
     }
 
-    void Update()
+    // Tutto in LateUpdate: PlayerController.Update gira la telecamera solo in verticale (yaw 0) e CameraController.LateUpdate
+    // le dà la direzione orizzontale. In Update il raggio partiva quindi nella direzione sbagliata e il clic non prendeva
+    // nessuno. Con DefaultExecutionOrder(200) questo LateUpdate viene dopo quello della telecamera; StudentHandler
+    // (Spazio) e StudentHighlight leggono la mira del frame precedente, che coincide con quella vista a schermo.
+    void LateUpdate()
+    {
+        Aim();
+        UpdateBadges();
+    }
+
+    private void Aim()
     {
         Aimed = null;
         HighlightAimed = null;
@@ -106,11 +116,6 @@ public class QuestionSelector : MonoBehaviour
         // clic: lo studente con la mano alzata che stai mirando (chi non l'ha alzata non viene interrogato)
         if (Input.GetMouseButtonDown(0) && queued && !(cursorFree && PointerOverUI()))
             handler.GiveFloorTo(Aimed, "point");
-    }
-
-    void LateUpdate()
-    {
-        UpdateBadges();
     }
 
     // ---------------- mira ----------------
