@@ -9,10 +9,12 @@ using UnityEngine.InputSystem;
 //   X                siediti / alzati   (= C)
 //   Y                ricentra la vista
 //   grip sx / dx     slide prec. / succ. (= frecce)
+//   lavagna (VRWhiteboard): punta del controller dx = pennarello, controller sx = cancellino,
+//                    grilletto sinistro tenuto 1 s = cancella tutto
 // Tutto e' sempre "false" se il VR non e' attivo, quindi gli script desktop non cambiano.
 public static class VRInput
 {
-    private static InputAction move, turn, mic, nextQuestion, closeFloor, sit, recenter, prevSlide, nextSlide;
+    private static InputAction move, turn, mic, nextQuestion, closeFloor, sit, recenter, prevSlide, nextSlide, leftTrigger;
     private static InputAction rightPosition, rightRotation, leftPosition, leftRotation;
     private static bool created;
 
@@ -29,6 +31,7 @@ public static class VRInput
         recenter = Button("<XRController>{LeftHand}/{SecondaryButton}");
         prevSlide = Button("<XRController>{LeftHand}/{GripButton}");
         nextSlide = Button("<XRController>{RightHand}/{GripButton}");
+        leftTrigger = Button("<XRController>{LeftHand}/{TriggerButton}");
         rightPosition = Value("<XRController>{RightHand}/devicePosition", "Vector3");
         rightRotation = Value("<XRController>{RightHand}/deviceRotation", "Quaternion");
         leftPosition = Value("<XRController>{LeftHand}/devicePosition", "Vector3");
@@ -87,6 +90,7 @@ public static class VRInput
     public static Vector2 Turn { get { if (!VRSession.Active) return Vector2.zero; Ensure(); return turn.ReadValue<Vector2>(); } }
 
     public static bool ToggleMic => Pressed(ref mic);
+    public static bool LeftTriggerHeld { get { if (!VRSession.Active) return false; Ensure(); return leftTrigger.IsPressed(); } }
     public static bool NextQuestion => Pressed(ref nextQuestion);
     public static bool CloseFloor => Pressed(ref closeFloor);
     public static bool Sit => Pressed(ref sit);

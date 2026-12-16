@@ -11,6 +11,7 @@ public class WhiteBoard : MonoBehaviourPunCallbacks, IPunObservable
     {
         boardText.text = $"{DateTime.UtcNow.Date.ToString("MM/dd/yyyy")}";
         boardText.readOnly = true;
+        if (GetComponent<VRWhiteboard>() == null) gameObject.AddComponent<VRWhiteboard>(); // si scrive col controller (VR)
     }
     public void Edited(bool value)
     {
