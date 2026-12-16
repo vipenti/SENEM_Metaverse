@@ -7,9 +7,10 @@ using UnityEngine.UI;
 
 // Scelta dello studente a cui dare la parola (solo per chi presenta).
 //  - numeretto sopra la testa di chi ha la mano alzata, in ordine di arrivo (1 = il prossimo con Spazio/A)
-//  - desktop: tasti 1-9 per numero; clic sullo studente al centro della vista (o sotto il mouse, se libero)
+//  - desktop: mirino al centro dello schermo (o il mouse, se libero). Solo chi ha la mano alzata ed è mirato ha il
+//    contorno; clic o Spazio danno la parola a lui. Tasti 1-9 per numero.
 //  - VR: raggio dal controller destro, A dà la parola allo studente puntato
-// Lo studente mirato ha il contorno bianco (StudentHighlight). Aggiunto da StudentHandler.Start.
+// Contorno: StudentHighlight. Aggiunto da StudentHandler.Start.
 [DefaultExecutionOrder(200)] // dopo StudentLabelManager: le etichette sono già al loro posto
 public class QuestionSelector : MonoBehaviour
 {
@@ -40,6 +41,8 @@ public class QuestionSelector : MonoBehaviour
     private float nextRefresh;
     private LineRenderer ray;
     private static Sprite circleSprite;
+    private Image crosshair;
+    private static readonly Color CrosshairColor = new Color(1f, 1f, 1f, 0.85f);
 
     private class Badge
     {
@@ -69,6 +72,7 @@ public class QuestionSelector : MonoBehaviour
         if (!presenter || cam == null || handler == null)
         {
             ShowRay(false, Vector3.zero, Vector3.zero);
+            ShowCrosshair(false);
             return;
         }
 
@@ -79,12 +83,15 @@ public class QuestionSelector : MonoBehaviour
         PointingWithController = fromController;
         Aimed = Pick(pointer, out float distance);
 
+        // desktop: contorno solo su chi ha la mano alzata ed è mirato; VR: chiunque sia puntato col controller
         bool queued = Aimed != null && Contains(handler.Queue, Aimed);
-        if (Aimed != null && Aimed != handler.FloorHolder && (fromController || cursorFree || queued)) HighlightAimed = Aimed;
+        if (Aimed != null && Aimed != handler.FloorHolder && (fromController || queued)) HighlightAimed = Aimed;
 
         ShowRay(fromController, pointer.origin, pointer.origin + pointer.direction * (Aimed != null ? distance : RayLength));
 
-        if (IsTyping()) return;
+        bool typing = IsTyping();
+        ShowCrosshair(!VRSession.Active && !cursorFree && !typing);
+        if (typing) return;
 
         // 1-9: lo studente con quel numero
         for (int k = 1; k <= 9; k++)
@@ -96,8 +103,8 @@ public class QuestionSelector : MonoBehaviour
             }
         }
 
-        // clic: lo studente mirato, anche senza mano alzata (lo interroghi)
-        if (Input.GetMouseButtonDown(0) && Aimed != null && !(cursorFree && PointerOverUI()))
+        // clic: lo studente con la mano alzata che stai mirando (chi non l'ha alzata non viene interrogato)
+        if (Input.GetMouseButtonDown(0) && queued && !(cursorFree && PointerOverUI()))
             handler.GiveFloorTo(Aimed, "point");
     }
 
@@ -192,6 +199,37 @@ public class QuestionSelector : MonoBehaviour
         ray.SetPosition(1, to);
         Color end = Aimed != null ? new Color(AimColor.r, AimColor.g, AimColor.b, 0.6f) : new Color(1f, 1f, 1f, 0.08f);
         ray.endColor = end;
+    }
+
+    // ---------------- mirino ----------------
+
+    // Puntino al centro dello schermo (desktop, cursore bloccato); giallo quando mira uno studente con la mano alzata
+    private void ShowCrosshair(bool show)
+    {
+        if (!show)
+        {
+            if (crosshair != null && crosshair.enabled) crosshair.enabled = false;
+            return;
+        }
+        if (crosshair == null)
+        {
+            var canvasGO = new GameObject("QuestionCrosshair");
+            Canvas canvas = canvasGO.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            canvas.sortingOrder = 90;
+            var dotGO = new GameObject("Dot");
+            dotGO.transform.SetParent(canvasGO.transform, false);
+            crosshair = dotGO.AddComponent<Image>();
+            crosshair.sprite = CircleSprite();
+            crosshair.raycastTarget = false; // non deve mai bloccare i clic
+            RectTransform rt = crosshair.rectTransform;
+            rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.anchoredPosition = Vector2.zero;
+        }
+        bool onTarget = HighlightAimed != null;
+        crosshair.enabled = true;
+        crosshair.color = onTarget ? BadgeColor : CrosshairColor;
+        crosshair.rectTransform.sizeDelta = Vector2.one * (onTarget ? 16f : 10f);
     }
 
     // ---------------- numeretti ----------------
@@ -317,8 +355,13 @@ public class QuestionSelector : MonoBehaviour
     {
         if (textChat != null && textChat.isSelected) return true;
         if (Presenter.Instance != null && Presenter.Instance.writerID == PhotonNetwork.LocalPlayer.UserId) return true; // lavagna
+        // solo un campo davvero in scrittura: l'input del codice della home resta "selezionato" anche a lezione partita
         GameObject selected = EventSystem.current != null ? EventSystem.current.currentSelectedGameObject : null;
-        return selected != null && (selected.GetComponent<TMP_InputField>() != null || selected.GetComponent<InputField>() != null);
+        if (selected == null || !selected.activeInHierarchy) return false;
+        TMP_InputField tmp = selected.GetComponent<TMP_InputField>();
+        if (tmp != null) return tmp.isFocused;
+        InputField legacy = selected.GetComponent<InputField>();
+        return legacy != null && legacy.isFocused;
     }
 
     private static bool PointerOverUI()
@@ -330,5 +373,6 @@ public class QuestionSelector : MonoBehaviour
     {
         foreach (Badge b in badges.Values) if (b.root != null) Destroy(b.root);
         if (ray != null) Destroy(ray.gameObject);
+        if (crosshair != null) Destroy(crosshair.canvas.gameObject);
     }
 }

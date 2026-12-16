@@ -2,10 +2,11 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 
-// Contorno colorato attorno allo studente che vuole intervenire:
-//   giallo  = ha alzato la mano (è in coda, premi Spazio per dargli la parola)
+// Contorno colorato, al massimo su due studenti (chi ha la parola e chi stai mirando):
 //   azzurro = ha la parola
-//   bianco  = lo stai puntando/mirando per dargli la parola (QuestionSelector)
+//   giallo  = ha la mano alzata e lo stai mirando: clic o Spazio gli danno la parola (QuestionSelector)
+//   bianco  = in VR, lo stai puntando col controller senza che abbia la mano alzata
+// Chi ha la mano alzata ma non è mirato non ha contorno: si riconosce dalla mano e dal numeretto.
 // Duplica le mesh visibili dello studente con il materiale SENEM/Outline (Resources/Shaders).
 // I duplicati usano le stesse ossa, quindi seguono le animazioni; vengono creati solo la prima
 // volta che servono e poi accesi/spenti. Aggiunto da SmartStudentController.Start.
@@ -37,7 +38,7 @@ public class StudentHighlight : MonoBehaviour
     {
         bool hasFloor = handler != null && handler.FloorHolder == student;
         bool aimed = !hasFloor && QuestionSelector.Instance != null && QuestionSelector.Instance.HighlightAimed == student;
-        bool wanted = hasFloor || student.IsHandRaised || aimed;
+        bool wanted = hasFloor || aimed;
 
         if (wanted && !built)
         {
@@ -55,9 +56,10 @@ public class StudentHighlight : MonoBehaviour
 
         if (wanted && outlineMaterial != null)
         {
-            outlineMaterial.SetColor(ColorId, hasFloor ? FloorColor : aimed ? QuestionSelector.AimColor : HandRaisedColor);
-            // la mano alzata pulsa per farsi notare, chi ha la parola (o è mirato) resta fermo
-            float pulse = hasFloor || aimed ? 0f : 0.5f + 0.5f * Mathf.Sin(Time.time * 4f);
+            bool raised = student.IsHandRaised || student.HasPendingQuestion;
+            outlineMaterial.SetColor(ColorId, hasFloor ? FloorColor : raised ? HandRaisedColor : QuestionSelector.AimColor);
+            // mirato con la mano alzata: pulsa (clic o Spazio lo fanno parlare); chi ha la parola resta fermo
+            float pulse = !hasFloor && raised ? 0.5f + 0.5f * Mathf.Sin(Time.time * 4f) : 0f;
             outlineMaterial.SetFloat(WidthId, BaseWidth + PulseWidth * pulse);
         }
     }
