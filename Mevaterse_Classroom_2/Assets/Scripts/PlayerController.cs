@@ -128,7 +128,8 @@ public class PlayerController : MonoBehaviourPunCallbacks
     {
         if (!photonView.IsMine) { return; }
 
-        controller.Move(velocity * Time.deltaTime);
+        // spento mentre si scrive o si è seduti: Move su un controller spento riempie la console di errori
+        if (controller.enabled) controller.Move(velocity * Time.deltaTime);
 
         // Camera Movement
         Vector2 mouseInput = new Vector2(mouseX.ReadValue<float>() * cameraSensitivity, mouseY.ReadValue<float>() * cameraSensitivity);
@@ -169,7 +170,7 @@ public class PlayerController : MonoBehaviourPunCallbacks
         }
         Vector3 moveVelocity = playerRoot.forward * moveInput.y + playerRoot.right * moveInput.x;        
         
-        controller.Move(moveVelocity * speed * Time.deltaTime);
+        if (controller.enabled) controller.Move(moveVelocity * speed * Time.deltaTime);
 
         isGrounded = Physics.Raycast(feet.position, feet.TransformDirection(Vector3.down), 0.50f);
 

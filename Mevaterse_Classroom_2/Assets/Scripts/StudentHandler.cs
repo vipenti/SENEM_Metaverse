@@ -262,7 +262,7 @@ public class StudentHandler : MonoBehaviourPunCallbacks
         queue.Remove(student);
         SetFloor(student);
 
-        if (!student.QuestionIsStale || freshness == null)
+        if (!student.QuestionIsStale || freshness == null || !QuestionFreshness.Enabled)
         {
             student.NextVia = via;
             student.TriggerPlayNextAudio(true);

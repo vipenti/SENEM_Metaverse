@@ -16,7 +16,7 @@ public class ControlInfoHanlder : MonoBehaviour
     }
     void Update()
     {
-        if(Input.GetKeyUp(KeyCode.Z)) {
+        if(Input.GetKeyUp(KeyCode.Z) && !KeyboardFocus.IsTyping) {
             background.enabled = !background.enabled;
             text.enabled = !text.enabled;
         }

@@ -38,7 +38,7 @@ public class SpeakerBoost : MonoBehaviourPunCallbacks
             photonView.RPC("AudioBoost", RpcTarget.All, defaultVolume, defaultSpatialBlend);
         }
 
-        if (near && Input.GetKeyUp(KeyCode.P) && PhotonNetwork.LocalPlayer.UserId != Presenter.Instance.presenterID)
+        if (near && Input.GetKeyUp(KeyCode.P) && !KeyboardFocus.IsTyping && PhotonNetwork.LocalPlayer.UserId != Presenter.Instance.presenterID)
         {
             photonView.RPC("SwitchPresenter", RpcTarget.All, PhotonNetwork.LocalPlayer.UserId);
             photonView.RPC("AnnouncePresenter", RpcTarget.All, GetComponent<PhotonView>().Controller.NickName);

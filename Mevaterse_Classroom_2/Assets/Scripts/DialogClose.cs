@@ -10,6 +10,7 @@ public class DialogClose : MonoBehaviour
 
     void Update()
     {
+        if (KeyboardFocus.IsTyping) return; // la X scritta in un campo di testo non chiude il dialogo
         if (Input.GetKeyUp(KeyCode.X) && state == 0)
         {
             text.text = "<i>WARNING!</i>\nThis version in still a prototype and it's currently under development. There are some known issues that we " +

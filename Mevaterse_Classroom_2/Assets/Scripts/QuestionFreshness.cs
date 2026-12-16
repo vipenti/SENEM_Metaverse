@@ -89,6 +89,10 @@ public class QuestionFreshness : MonoBehaviour
 {
     public enum Verdict { Keep, Rewrite, Drop }
 
+    // Spento per ora (Viviana): il ricontrollo scartava ~70% delle domande ("niente, mi avete già risposto").
+    // Con false lo studente chiamato fa la sua domanda così com'è; true = ricontrolla le domande vecchie.
+    public static bool Enabled = false;
+
     public class Result
     {
         public Verdict verdict = Verdict.Keep;

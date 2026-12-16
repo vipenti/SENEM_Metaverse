@@ -221,12 +221,12 @@ public class BoardController : MonoBehaviourPunCallbacks, IPunObservable
     {
         if (PhotonNetwork.LocalPlayer.UserId != Presenter.Instance.presenterID) return;
 
-        if(Input.GetKeyUp(KeyCode.RightArrow) || VRInput.NextSlide)
+        if((Input.GetKeyUp(KeyCode.RightArrow) && !KeyboardFocus.IsTyping) || VRInput.NextSlide)
         {
             photonView.RPC("ChangeSlideRpc", RpcTarget.All, +1);
         }
 
-        if (Input.GetKeyUp(KeyCode.LeftArrow) || VRInput.PrevSlide)
+        if ((Input.GetKeyUp(KeyCode.LeftArrow) && !KeyboardFocus.IsTyping) || VRInput.PrevSlide)
         {
             photonView.RPC("ChangeSlideRpc", RpcTarget.All, -1);
         }
